@@ -90,6 +90,7 @@ AI = get_secret_section("openai")
 PROJECT_ID = str(FB.get("project_id", "")).strip()
 API_KEY = str(FB.get("api_key", "")).strip()
 FS_ROOT = f"https://firestore.googleapis.com/v1/projects/{PROJECT_ID}/databases/(default)/documents" if PROJECT_ID else ""
+FS_DOC_ROOT = f"projects/{PROJECT_ID}/databases/(default)/documents" if PROJECT_ID else ""
 
 
 def money(value):
@@ -124,6 +125,44 @@ def scheduled_statement_dates(month_key, cutoff_day, due_day):
     due_year, due_month = add_months(year, month, 1)
     due = date(due_year, due_month, min(int(due_day), calendar.monthrange(due_year, due_month)[1]))
     return cutoff, due
+
+def payment_cycle_dates(month_key):
+    year, month = map(int, month_key.split("-"))
+    prev_year, prev_month = add_months(year, month, -1)
+    wife_cutoff = date(prev_year, prev_month, min(30, calendar.monthrange(prev_year, prev_month)[1]))
+    my_cutoff = date(year, month, 7)
+    salary_payday = date(year, month, 15)
+    return wife_cutoff, my_cutoff, salary_payday
+
+def render_payment_cycle_banner(month_key):
+    try:
+        wife_cutoff, my_cutoff, salary_payday = payment_cycle_dates(month_key)
+    except Exception:
+        return
+    wife_month = AYLAR_TR[wife_cutoff.month - 1]
+    my_month = AYLAR_TR[my_cutoff.month - 1]
+    payday_month = AYLAR_TR[salary_payday.month - 1]
+    summary = (
+        f"📅 <strong>{wife_cutoff.day} {wife_month}</strong> eş kesimi · "
+        f"<strong>{my_cutoff.day} {my_month}</strong> senin kesimin · "
+        f"<strong>{salary_payday.day} {payday_month}</strong> maaşla ödeme ({wife_month} harcamaları)"
+    )
+    today = today_tr()
+    pause_notice = ""
+    if wife_cutoff <= today < my_cutoff:
+        pause_notice = (
+            '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(99,216,194,.2);'
+            'color:#fde68a;font-size:.86rem;font-weight:650;">'
+            "⏸️ 7'sine kadar kendi kartına dokunma (eşinin kartı yeni döneme geçer)."
+            "</div>"
+        )
+    st.markdown(
+        '<div style="background:linear-gradient(135deg,rgba(24,38,58,.92),rgba(17,28,45,.92));'
+        'border:1px solid rgba(99,216,194,.24);border-radius:14px;padding:11px 16px;'
+        'margin:-0.35rem 0 1rem;color:#dce7f5;font-size:.9rem;line-height:1.45;">'
+        f"<div>{summary}</div>{pause_notice}</div>",
+        unsafe_allow_html=True,
+    )
 
 def section(icon, title, subtitle=""):
     st.markdown(
@@ -646,9 +685,11 @@ def save_budget(uid, month_key, data):
         "removedExpenses": sorted(set(str(x) for x in data.get("removedExpenses", []) if str(x).strip())),
         "updatedAt": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(timespec="seconds"),
     }
-    # Preserve optional debt metadata unless the debt module explicitly updates it.
+    # Preserve optional debt and ek ders metadata unless explicitly updated.
     if "debtMeta" in data:
         payload["debtMeta"] = data["debtMeta"]
+    if "ekDersMeta" in data:
+        payload["ekDersMeta"] = data["ekDersMeta"]
     doc_id = budget_id(uid, month_key)
     # Upsert the deterministic monthly document. A first-time save must CREATE it;
     # PATCH against a missing document can fail or leave default values in use.
@@ -678,6 +719,68 @@ def save_budget(uid, month_key, data):
         if verified_doc.get("expenses", {}) != payload.get("expenses", {}):
             raise RuntimeError("Firebase'den okunan kart tutarları girilen tutarla eşleşmiyor.")
     print("[BUDGET_SAVE] persisted document verified", flush=True)
+
+
+def propagate_income_to_future_months(uid, from_month_key, new_income, month_options):
+    future_months = [m for m in month_options if m > from_month_key]
+    if not future_months:
+        return 0, 0
+
+    existing_budgets = list_documents("monthly_budgets", uid, limit=1000)
+    budget_by_month = {}
+    for row in existing_budgets:
+        month_val = str(row.get("month", "")).strip()
+        if not month_val:
+            continue
+        if month_val not in budget_by_month or str(row.get("id", "")) == budget_id(uid, month_val):
+            budget_by_month[month_val] = row
+
+    meta_docs = list_documents("app_meta", uid, limit=1000)
+    closed_months = set()
+    closure_prefix = f"{uid}_month_closure_"
+    for doc in meta_docs:
+        if not doc.get("closed"):
+            continue
+        doc_id = str(doc.get("id", ""))
+        key = str(doc.get("key", ""))
+        month_val = str(doc.get("month", "")).strip()
+        if not month_val and doc_id.startswith(closure_prefix):
+            month_val = doc_id[len(closure_prefix):]
+        if month_val and (
+            key == "month_closure"
+            or key.startswith("month_closure_")
+            or doc_id == month_closure_doc_id(uid, month_val)
+        ):
+            closed_months.add(month_val)
+
+    now_iso = datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(timespec="seconds")
+    writes = []
+    skipped_closed = 0
+    for m in future_months:
+        if m in closed_months:
+            skipped_closed += 1
+            continue
+        base = budget_by_month.get(m) or default_budget(m)
+        payload = {
+            "ownerUid": uid,
+            "month": m,
+            "income": dict(new_income),
+            "expenses": dict(base.get("expenses", {}) or {}),
+            "notes": base.get("notes", ""),
+            "removedExpenses": sorted(set(str(x) for x in (base.get("removedExpenses", []) or []) if str(x).strip())),
+            "updatedAt": now_iso,
+        }
+        if "debtMeta" in base:
+            payload["debtMeta"] = base["debtMeta"]
+        if "ekDersMeta" in base:
+            payload["ekDersMeta"] = base["ekDersMeta"]
+        doc_path = f"{FS_DOC_ROOT}/monthly_budgets/{budget_id(uid, m)}"
+        writes.append({"update": {"name": doc_path, "fields": to_fs_fields(payload)}})
+
+    for start in range(0, len(writes), 400):
+        fs_request("POST", f"{FS_ROOT}:commit", json={"writes": writes[start:start + 400]})
+    clear_firestore_caches()
+    return len(writes), skipped_closed
 
 
 @st.cache_data(ttl=90, show_spinner=False)
@@ -830,8 +933,14 @@ def default_budget(month_key):
     year, month = map(int, month_key.split("-"))
     emin = 85300 if (year, month) >= (2027, 4) else 71500
     colendi = 9103 if (year, month) <= (2027, 3) else 0
+    if (year, month) >= (2027, 1):
+        my_salary = 74596
+        my_ek_ders = round(76 * 220.03, 2)
+    else:
+        my_salary = 73800
+        my_ek_ders = 19800
     return {
-        "income": {"Sizin Maaş": 73800, "Eş Maaş": 73200, "Sizin Ek Ders": 19800, "Eş Ek Ders": 20800},
+        "income": {"Sizin Maaş": my_salary, "Eş Maaş": 73200, "Sizin Ek Ders": my_ek_ders, "Eş Ek Ders": 20800},
         "expenses": {"Akbank Kredi Kartı F": 47200, "Akbank A": 25300, "Ziraat A": 0, "İşbank F": 5750, "Eminevim": emin, "Colendi": colendi},
         "notes": "Başlangıç tutarlarıdır; her ayın gerçek tutarlarını ayrı kaydedin."
     }
@@ -1298,6 +1407,7 @@ if month_closed and page != PAGE_HOME:
 
 if page == PAGE_HOME:
     title_hero(month_label, "Ailenin bütçesini, kart ekstrelerini ve harcamalarını tek ekrandan yönet.")
+    render_payment_cycle_banner(selected_month)
     txdf = pd.DataFrame(tx_rows)
     statement_spend = 0.0
     if not txdf.empty and "amount" in txdf:
@@ -1419,6 +1529,7 @@ if page == PAGE_HOME:
                         "notes": budget.get("notes", ""),
                         "removedExpenses": sorted(removed_expenses - {quick_card}),
                         "debtMeta": budget.get("debtMeta", {}) or {},
+                        "ekDersMeta": budget.get("ekDersMeta", {}) or {},
                     })
                     save_status.update(label="Kart borcu Firebase'e kaydedildi.", state="complete", expanded=False)
                 display_amount = f"{quick_amount:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
@@ -1534,18 +1645,87 @@ if page == PAGE_HOME:
 
 elif page == PAGE_BUDGET:
     title_hero(month_label, "Gelirini, aylık borç tutarlarını ve ödeme durumunu tek ekrandan yönet.")
+    render_payment_cycle_banner(selected_month)
+    if st.session_state.get("budget_save_notice"):
+        st.success(st.session_state.pop("budget_save_notice"))
     if month_closed:
         st.warning(f"🔒 {month_label} ayı kapalı. Bütçe değerlerini değiştirmek için önce Ana sayfadan ayı yeniden aç.")
     if selected_month < "2026-10":
         st.info("Bu geçmiş ay için bütçe kaydı yoksa sıfırdan girebilirsin. Başka ayların kayıtları değişmez.")
+
+    saved_ek_ders_meta = budget.get("ekDersMeta", {}) or {}
+    meta_session_key = f"ek_ders_meta_{selected_month}"
+    if meta_session_key not in st.session_state:
+        st.session_state[meta_session_key] = dict(saved_ek_ders_meta)
+    active_ek_ders_meta = st.session_state[meta_session_key]
+    with st.expander("🧮 Ek ders hesapla (Saat × Birim ücret)", expanded=False):
+        ek_col1, ek_col2, ek_col3 = st.columns(3)
+        with ek_col1:
+            unit_rate = st.number_input(
+                "Birim ücret (TL/saat)",
+                min_value=0.0,
+                value=float(active_ek_ders_meta["unitRate"] if "unitRate" in active_ek_ders_meta else 220.03),
+                step=1.0,
+                format="%.2f",
+                key=f"ek_unit_rate_{selected_month}",
+                disabled=month_closed,
+            )
+        with ek_col2:
+            my_hours = st.number_input(
+                "Sizin ek ders (saat)",
+                min_value=0.0,
+                value=float(active_ek_ders_meta["myHours"] if "myHours" in active_ek_ders_meta else 76),
+                step=1.0,
+                format="%.1f",
+                key=f"ek_my_hours_{selected_month}",
+                disabled=month_closed,
+            )
+        with ek_col3:
+            spouse_hours = st.number_input(
+                "Eş ek ders (saat)",
+                min_value=0.0,
+                value=float(active_ek_ders_meta.get("spouseHours", 0) or 0),
+                step=1.0,
+                format="%.1f",
+                key=f"ek_spouse_hours_{selected_month}",
+                disabled=month_closed,
+            )
+        my_calc = round(float(my_hours) * float(unit_rate), 2)
+        spouse_calc = round(float(spouse_hours) * float(unit_rate), 2)
+        calc_parts = [f"Sizin ek ders: **{money(my_calc)}** ({my_hours:g} saat × {money(unit_rate)})"]
+        if spouse_hours > 0:
+            calc_parts.append(f"Eş ek ders: **{money(spouse_calc)}** ({spouse_hours:g} saat × {money(unit_rate)})")
+        st.caption(" · ".join(calc_parts))
+        if st.button("↘ Hesaplananı gelirlere aktar", key=f"apply_ek_ders_{selected_month}", disabled=month_closed):
+            if my_hours > 0:
+                st.session_state[f"inc_{selected_month}_Sizin Ek Ders"] = float(my_calc)
+            if spouse_hours > 0:
+                st.session_state[f"inc_{selected_month}_Eş Ek Ders"] = float(spouse_calc)
+            st.session_state[meta_session_key] = {
+                "unitRate": round(float(unit_rate), 2),
+                "myHours": float(my_hours),
+                "spouseHours": float(spouse_hours),
+            }
+            st.session_state["budget_save_notice"] = (
+                "Hesaplanan ek ders tutarı Gelirler alanına aktarıldı. "
+                "Kalıcı kayıt için 'Bu ayın bütçesini kaydet' düğmesine bas."
+            )
+            st.rerun()
+
     with st.form("combined_budget_form", border=True):
         section("💰", "Gelirler", "Aylık gelirleri gir")
-        new_income = dict(income)
-        existing_income = list(income.items())
+        display_income = dict(income)
+        for calc_income_name in ("Sizin Ek Ders", "Eş Ek Ders"):
+            if calc_income_name not in display_income and f"inc_{selected_month}_{calc_income_name}" in st.session_state:
+                display_income[calc_income_name] = st.session_state[f"inc_{selected_month}_{calc_income_name}"]
+        new_income = dict(display_income)
+        existing_income = list(display_income.items())
         for i, (name, amount) in enumerate(existing_income):
             cols = st.columns([2, 1])
+            inc_key = f"inc_{selected_month}_{name}"
+            st.session_state.setdefault(inc_key, float(amount or 0))
             with cols[0]:
-                new_income[name] = st.number_input(name, min_value=0.0, value=float(amount or 0), step=100.0, key=f"inc_{selected_month}_{name}")
+                new_income[name] = st.number_input(name, min_value=0.0, step=100.0, key=inc_key)
             with cols[1]:
                 st.caption("TL / ay")
         add_income_name = st.text_input("➕ Yeni gelir kalemi", placeholder="Örn. sınav görevi")
@@ -1589,10 +1769,19 @@ elif page == PAGE_BUDGET:
             add_expense_name = st.text_input("Kalem adı", placeholder="Örn. yeni kredi kartı veya taksit")
             add_expense_value = st.number_input("Aylık tutar (TL)", min_value=0.0, step=100.0, key="add_expense_amount_combined")
         notes = st.text_area("Ay notu", value=budget.get("notes", ""), placeholder="İsteğe bağlı ay notu")
+        apply_income_to_future = st.checkbox(
+            "📅 Bu gelirleri sonraki aylara da uygula",
+            value=False,
+            key=f"apply_income_future_{selected_month}",
+            help="Seçili aydan sonraki açık ayların gelirlerini de günceller; gider ve kart borçlarına dokunmaz.",
+            disabled=month_closed,
+        )
         submitted = st.form_submit_button("💾 Bu ayın bütçesini kaydet", type="primary", width="stretch", disabled=month_closed)
     if submitted:
         if add_income_name.strip():
-            new_income[add_income_name.strip()] = add_income_value
+            added_inc_name = add_income_name.strip()
+            new_income[added_inc_name] = add_income_value
+            st.session_state[f"inc_{selected_month}_{added_inc_name}"] = float(add_income_value)
         removed_expense_names = set(removed_expenses)
         if add_expense_name.strip():
             if add_expense_name.strip() in new_expenses:
@@ -1602,10 +1791,32 @@ elif page == PAGE_BUDGET:
                 removed_expense_names.discard(add_expense_name.strip())
         try:
             # Keep explicit removals so default values cannot reappear on the next rerun.
-            save_budget(uid, selected_month, {"income": new_income, "expenses": new_expenses, "notes": notes,
-                                              "removedExpenses": sorted(removed_expense_names),
-                                              "debtMeta": budget.get("debtMeta", {}) or {}})
-            st.success(f"{month_label} bütçesi kaydedildi.")
+            save_budget(uid, selected_month, {
+                "income": new_income,
+                "expenses": new_expenses,
+                "notes": notes,
+                "removedExpenses": sorted(removed_expense_names),
+                "debtMeta": budget.get("debtMeta", {}) or {},
+                "ekDersMeta": st.session_state.get(meta_session_key, budget.get("ekDersMeta", {}) or {}),
+            })
+            if apply_income_to_future:
+                updated_count, skipped_count = propagate_income_to_future_months(
+                    uid, selected_month, new_income, month_options
+                )
+                for m in month_options:
+                    if m > selected_month:
+                        prefix = f"inc_{m}_"
+                        for k in [k for k in st.session_state.keys() if k.startswith(prefix)]:
+                            st.session_state.pop(k, None)
+                notice = f"{month_label} bütçesi kaydedildi; sonraki {updated_count} açık ayın gelirleri de güncellendi."
+                if skipped_count:
+                    notice += f" ({skipped_count} kapalı ay atlandı.)"
+                st.session_state["budget_save_notice"] = notice
+                st.success(notice)
+            else:
+                notice = f"{month_label} bütçesi kaydedildi."
+                st.session_state["budget_save_notice"] = notice
+                st.success(notice)
             st.rerun()
         except Exception as exc:
             st.error(f"Kaydedilemedi: {exc}")
@@ -1634,6 +1845,7 @@ elif page == PAGE_BUDGET:
                     "notes": budget.get("notes", ""),
                     "removedExpenses": removed_expense_names,
                     "debtMeta": budget.get("debtMeta", {}) or {},
+                    "ekDersMeta": budget.get("ekDersMeta", {}) or {},
                 })
                 # Verify the just-saved state before reporting success.
                 get_budget.clear()
