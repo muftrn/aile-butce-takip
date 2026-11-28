@@ -137,15 +137,28 @@ def payment_cycle_dates(month_key):
 def render_payment_cycle_banner(month_key):
     try:
         wife_cutoff, my_cutoff, salary_payday = payment_cycle_dates(month_key)
+        year, month = map(int, month_key.split("-"))
+        prev_year, prev_month = add_months(year, month, -1)
+        prev2_year, prev2_month = add_months(year, month, -2)
     except Exception:
         return
     wife_month = AYLAR_TR[wife_cutoff.month - 1]
     my_month = AYLAR_TR[my_cutoff.month - 1]
     payday_month = AYLAR_TR[salary_payday.month - 1]
+    wife_spend_start = date(prev2_year, prev2_month, min(30, calendar.monthrange(prev2_year, prev2_month)[1]))
+    wife_spend_end = date(prev_year, prev_month, 7)
+    my_spend_start = date(prev_year, prev_month, 8)
+    my_spend_end = wife_cutoff
     summary = (
         f"📅 <strong>{wife_cutoff.day} {wife_month}</strong> eş kesimi · "
         f"<strong>{my_cutoff.day} {my_month}</strong> senin kesimin · "
         f"<strong>{salary_payday.day} {payday_month}</strong> maaşla ödeme ({wife_month} harcamaları)"
+    )
+    spend_ranges = (
+        '<div style="margin-top:4px;color:#aebed3;font-size:.82rem;">'
+        f"💳 Harcama aralığı: Eş kartı <strong>{wife_spend_start.day} {AYLAR_TR[wife_spend_start.month - 1]}–{wife_spend_end.day} {AYLAR_TR[wife_spend_end.month - 1]}</strong> · "
+        f"Senin kartın <strong>{my_spend_start.day}–{my_spend_end.day} {AYLAR_TR[my_spend_end.month - 1]}</strong>"
+        "</div>"
     )
     today = today_tr()
     pause_notice = ""
@@ -160,7 +173,7 @@ def render_payment_cycle_banner(month_key):
         '<div style="background:linear-gradient(135deg,rgba(24,38,58,.92),rgba(17,28,45,.92));'
         'border:1px solid rgba(99,216,194,.24);border-radius:14px;padding:11px 16px;'
         'margin:-0.35rem 0 1rem;color:#dce7f5;font-size:.9rem;line-height:1.45;">'
-        f"<div>{summary}</div>{pause_notice}</div>",
+        f"<div>{summary}</div>{spend_ranges}{pause_notice}</div>",
         unsafe_allow_html=True,
     )
 
