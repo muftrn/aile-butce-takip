@@ -1,4 +1,5 @@
 import hashlib
+import html
 import calendar
 import json
 import re
@@ -20,49 +21,99 @@ st.set_page_config(page_title="Aile Bütçe Takip", page_icon="💠", layout="wi
 # Bu cihazda oturumu açık tutmak için tarayıcı çerezi (şifre saklanmaz).
 _cookie_manager = stx.CookieManager(key="aile_butce_auth_cookie")
 
-# ---------- Modern dashboard styling ----------
+# ---------- Calm graphite finance theme ----------
 st.markdown(r"""
 <style>
-:root{--bg:#0b1120;--line:rgba(162,184,214,.14);--text:#edf3fb;--muted:#aebbd0;--accent:#63d8c2}
-.block-container{max-width:1380px;padding-top:1.05rem;padding-bottom:2.4rem}
-[data-testid="stAppViewContainer"]{background:radial-gradient(ellipse at 80% 0%,rgba(62,103,148,.17),transparent 36%),#0b1120}
+:root{
+  --bg:#0c0f14;
+  --surface:#131820;
+  --surface-2:#1a212c;
+  --line:rgba(255,255,255,.08);
+  --line-strong:rgba(255,255,255,.14);
+  --text:#f1f5f9;
+  --text-secondary:#cbd5e1;
+  --muted:#94a3b8;
+  --accent:#34d399;
+  --amber:#f59e0b;
+  --danger:#f87171;
+}
+.block-container{max-width:1360px;padding-top:1.25rem;padding-bottom:2.5rem}
+[data-testid="stAppViewContainer"]{background:var(--bg)}
 [data-testid="stHeader"]{background:transparent}
-[data-testid="stSidebar"]{background:#0e1727;border-right:1px solid var(--line)}
-[data-testid="stSidebar"] .block-container{padding-top:1.2rem}
+[data-testid="stSidebar"]{background:#0f131a;border-right:1px solid var(--line)}
+[data-testid="stSidebar"] .block-container{padding-top:1.25rem}
 [data-testid="stSidebar"] hr{border-color:var(--line);margin:1rem 0}
 [data-testid="stMarkdownContainer"],[data-testid="stMarkdownContainer"] p,[data-testid="stMarkdownContainer"] li,[data-testid="stCaptionContainer"]{color:var(--text)}
 [data-testid="stCaptionContainer"]{color:var(--muted)!important}
-label,[data-testid="stWidgetLabel"] p,[data-testid="stWidgetLabel"] label,[data-testid="stRadio"] label,[data-testid="stCheckbox"] label{color:#dce6f4!important}
-[data-testid="stMetric"]{background:linear-gradient(145deg,#18263a,#111c2d);border:1px solid var(--line);padding:15px 17px;border-radius:17px;box-shadow:0 10px 26px rgba(0,0,0,.13);min-height:105px}
-[data-testid="stMetricLabel"]{color:#b9c8dc!important;font-size:.82rem;font-weight:650}
-[data-testid="stMetricValue"]{color:#fff!important;font-weight:780;letter-spacing:-.035em;font-size:clamp(1.25rem,2vw,1.85rem)}
-[data-testid="stTextInput"] input,[data-testid="stNumberInput"] input,[data-testid="stTextArea"] textarea,[data-testid="stDateInput"] input,[data-testid="stSelectbox"] [data-baseweb="select"]>div,[data-testid="stMultiSelect"] [data-baseweb="select"]>div{color:#f4f7fc!important;-webkit-text-fill-color:#f4f7fc!important;background:#1b293d!important;border-color:rgba(162,184,214,.2)!important;border-radius:10px!important}
-[data-baseweb="popover"],[data-baseweb="menu"],[role="listbox"]{background:#172438!important;color:#fff!important}
-[role="option"],[role="option"] *{color:#f4f7fc!important}
-.stButton>button,.stDownloadButton>button,[data-testid="stFormSubmitButton"] button{border-radius:11px;font-weight:680;min-height:2.55rem;transition:all .16s ease}
-.stButton>button[kind="primary"],[data-testid="stFormSubmitButton"] button[kind="primary"],button[data-testid="stBaseButton-primary"]{background:#28518e!important;border:1px solid #5279bc!important;color:#fff!important;-webkit-text-fill-color:#fff!important;box-shadow:0 5px 14px rgba(10,30,65,.24)}
-.stButton>button[kind="primary"]:hover,button[data-testid="stBaseButton-primary"]:hover{background:#3565a8!important;border-color:#7fa3df!important;transform:translateY(-1px)}
-.stButton>button:not([kind="primary"]),.stDownloadButton>button{background:#172438;border:1px solid var(--line);color:#e5edf8}
-.stButton>button:not([kind="primary"]):hover,.stDownloadButton>button:hover{border-color:rgba(99,216,194,.55);color:var(--accent)}
-[data-testid="stForm"]{border:1px solid var(--line);border-radius:16px;padding:1rem;background:rgba(18,28,45,.7)}
+label,[data-testid="stWidgetLabel"] p,[data-testid="stWidgetLabel"] label,[data-testid="stRadio"] label,[data-testid="stCheckbox"] label{color:var(--text-secondary)!important;font-size:.875rem}
+[data-testid="stTextInput"] input,[data-testid="stNumberInput"] input,[data-testid="stTextArea"] textarea,[data-testid="stDateInput"] input,[data-testid="stSelectbox"] [data-baseweb="select"]>div,[data-testid="stMultiSelect"] [data-baseweb="select"]>div{
+  color:var(--text)!important;-webkit-text-fill-color:var(--text)!important;
+  background:var(--surface-2)!important;border-color:var(--line-strong)!important;border-radius:10px!important
+}
+[data-baseweb="popover"],[data-baseweb="menu"],[role="listbox"]{background:var(--surface-2)!important;color:var(--text)!important;border:1px solid var(--line-strong)!important}
+[role="option"],[role="option"] *{color:var(--text)!important}
+.stButton>button,.stDownloadButton>button,[data-testid="stFormSubmitButton"] button{
+  border-radius:10px;font-weight:500;min-height:2.4rem;
+  transition:background-color .15s ease,border-color .15s ease,color .15s ease
+}
+.stButton>button:focus-visible,.stDownloadButton>button:focus-visible,[data-testid="stFormSubmitButton"] button:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px
+}
+.stButton>button[kind="primary"],[data-testid="stFormSubmitButton"] button[kind="primary"],button[data-testid="stBaseButton-primary"]{
+  background:#e2e8f0!important;border:1px solid #e2e8f0!important;color:#0c0f14!important;-webkit-text-fill-color:#0c0f14!important
+}
+.stButton>button[kind="primary"]:hover,button[data-testid="stBaseButton-primary"]:hover{
+  background:#ffffff!important;border-color:#ffffff!important
+}
+.stButton>button:not([kind="primary"]),.stDownloadButton>button{
+  background:var(--surface-2);border:1px solid var(--line-strong);color:var(--text)
+}
+.stButton>button:not([kind="primary"]):hover,.stDownloadButton>button:hover{
+  background:#222b39;border-color:rgba(255,255,255,.24);color:#ffffff
+}
+[data-testid="stForm"]{border:1px solid var(--line);border-radius:12px;padding:1.25rem;background:var(--surface)}
 [data-testid="stDataFrame"]{border:1px solid var(--line);border-radius:12px;overflow:hidden}
-[data-testid="stExpander"]{border:1px solid var(--line);border-radius:13px;overflow:hidden}
-[data-testid="stExpander"] summary,[data-testid="stExpander"] summary p{color:var(--text)!important}
-[data-testid="stAlert"]{border-radius:12px}
-[data-testid="stVerticalBlockBorderWrapper"]{border-color:var(--line)!important;border-radius:16px!important}
-.app-hero{position:relative;overflow:hidden;border-radius:22px;padding:24px 28px;margin:0 0 1.1rem;color:#fff;background:linear-gradient(115deg,#142238,#1b304a 62%,#17413f);border:1px solid rgba(146,178,210,.2);box-shadow:0 16px 34px rgba(0,0,0,.14)}
-.app-hero:after{content:"";position:absolute;right:-62px;top:-118px;width:260px;height:260px;border-radius:50%;border:1px solid rgba(99,216,194,.17);box-shadow:0 0 0 28px rgba(99,216,194,.025),0 0 0 58px rgba(99,216,194,.02)}
-.app-hero .eyebrow{font-size:.68rem;letter-spacing:.19em;text-transform:uppercase;color:var(--accent);font-weight:850}
-.app-hero h1{margin:.55rem 0 .42rem;font-size:clamp(1.55rem,2.4vw,2.05rem);line-height:1.12;letter-spacing:-.045em;color:#fff}
-.app-hero p{margin:0;color:#dce7f5;font-size:.94rem;max-width:780px}
-.app-hero .period{float:right;position:relative;z-index:1;padding:7px 11px;border-radius:10px;font-size:.78rem;font-weight:750;color:#c8fff1;border:1px solid rgba(99,216,194,.25);background:rgba(99,216,194,.08)}
-.section-head{display:flex;gap:11px;align-items:center;margin:1.2rem 0 .55rem}
-.section-icon{display:inline-flex;align-items:center;justify-content:center;width:37px;height:37px;border-radius:12px;background:#192d42;border:1px solid rgba(99,216,194,.18);font-size:1.08rem}
-.section-title{font-weight:800;font-size:1.05rem;letter-spacing:-.025em;color:#fff}
-.section-sub,.small-muted,.kpi-note{font-size:.8rem;color:#aebed3!important}
-.pill{display:inline-block;background:rgba(99,216,194,.09);border:1px solid rgba(99,216,194,.23);color:#8cebd7;padding:5px 9px;border-radius:999px;font-size:.72rem;font-weight:750}
+[data-testid="stExpander"]{border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+[data-testid="stExpander"] summary,[data-testid="stExpander"] summary p{color:var(--text)!important;font-weight:500}
+[data-testid="stAlert"]{border-radius:10px}
+[data-testid="stVerticalBlockBorderWrapper"]{border-color:var(--line)!important;border-radius:12px!important;background:var(--surface)}
+.page-header{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;padding:4px 0 16px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.page-title{margin:0;font-size:clamp(1.4rem,2vw,1.75rem);font-weight:600;line-height:1.2;letter-spacing:-.025em;color:var(--text)}
+.page-sub{margin:4px 0 0;font-size:.875rem;color:var(--muted)}
+.status-badge{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:.78rem;font-weight:500;border:1px solid var(--line-strong);background:var(--surface);color:var(--text-secondary)}
+.status-dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex-shrink:0}
+.cycle-card{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:12px;padding:14px 16px;margin-bottom:16px}
+.cycle-card--pause{border-left-color:var(--amber)}
+.cycle-top{font-size:.875rem;color:var(--text);line-height:1.45}
+.cycle-meta{color:var(--muted);font-size:.82rem}
+.cycle-live{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;align-items:flex-start;gap:8px;font-size:.85rem;line-height:1.45;color:var(--text-secondary)}
+.cycle-live .status-dot{margin-top:6px}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin-bottom:20px}
+.kpi-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.kpi-label{font-size:.8rem;font-weight:500;color:var(--muted)}
+.kpi-value{font-size:1.45rem;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap}
+.kpi-value--pos{color:var(--accent)}
+.kpi-value--neg{color:var(--danger)}
+.kpi-meta{font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:16px}
+.plan-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.plan-card-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.plan-card-title{font-size:.9rem;font-weight:600;color:var(--text)}
+.plan-card-total{font-size:.9rem;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.plan-row{margin-bottom:10px}
+.plan-row:last-child{margin-bottom:0}
+.plan-row-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:.84rem;margin-bottom:4px}
+.plan-row-name{color:var(--text-secondary)}
+.plan-row-val{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.plan-bar-track{height:4px;background:rgba(255,255,255,.06);border-radius:999px;overflow:hidden}
+.plan-bar-fill{height:100%;border-radius:999px}
+.section-head{margin:20px 0 10px}
+.section-title{font-weight:600;font-size:1rem;letter-spacing:-.015em;color:var(--text)}
+.section-sub,.small-muted,.kpi-note{font-size:.82rem;color:var(--muted)!important;margin-top:2px}
+.sidebar-brand{font-size:1.15rem;font-weight:600;color:var(--text);letter-spacing:-.02em;margin:0}
+.sidebar-sub{font-size:.78rem;color:var(--muted);margin-top:4px}
 hr{border-color:var(--line)}
-@media(max-width:800px){.block-container{padding-top:.65rem;padding-left:1rem;padding-right:1rem}.app-hero{padding:19px;border-radius:17px}.app-hero .period{float:none;display:inline-block;margin-bottom:12px}[data-testid="stMetric"]{padding:12px;border-radius:13px;min-height:90px}}
+@media(max-width:800px){.block-container{padding-top:.75rem;padding-left:1rem;padding-right:1rem}.kpi-value{font-size:1.3rem}}
 </style>
 """, unsafe_allow_html=True)
 
@@ -152,9 +203,9 @@ def active_spending_status(today):
         salary_month_name = AYLAR_TR[next_month - 1]
         is_pause = True
         text = (
-            f"🟢 <strong>Şu an ({today.day} {today_month_name}):</strong> "
+            f"<strong>Şu an ({today.day} {today_month_name}):</strong> "
             f"Eşinin kartından <strong>15 {salary_month_name}</strong> maaşını harcıyorsun · "
-            f"⏸️ <strong>{my_cutoff.day} {today_month_name}</strong> kesimine kadar kendi kartına dokunma."
+            f"<strong>{my_cutoff.day} {today_month_name}</strong> kesimine kadar kendi kartına dokunma"
         )
     elif today <= wife_cutoff:
         salary_month_key = f"{next_year}-{next_month:02d}"
@@ -162,10 +213,9 @@ def active_spending_status(today):
         next_salary_month_name = AYLAR_TR[next2_month - 1]
         is_pause = False
         text = (
-            f"🟢 <strong>Şu an ({today.day} {today_month_name}):</strong> "
+            f"<strong>Şu an ({today.day} {today_month_name}):</strong> "
             f"Kendi kartından <strong>15 {salary_month_name}</strong> maaşını harcıyorsun · "
-            f"<strong>{wife_cutoff.day} {today_month_name}</strong> eş kesimi sonrası eşinin kartıyla "
-            f"<strong>15 {next_salary_month_name}</strong> maaşına geçilecek."
+            f"{wife_cutoff.day} {today_month_name} sonrası <strong>15 {next_salary_month_name}</strong> maaşına geçilecek"
         )
     else:
         salary_month_key = f"{next2_year}-{next2_month:02d}"
@@ -173,9 +223,9 @@ def active_spending_status(today):
         next_cutoff_month_name = AYLAR_TR[next_month - 1]
         is_pause = True
         text = (
-            f"🟢 <strong>Şu an ({today.day} {today_month_name}):</strong> "
+            f"<strong>Şu an ({today.day} {today_month_name}):</strong> "
             f"Eşinin kartından <strong>15 {salary_month_name}</strong> maaşını harcıyorsun · "
-            f"⏸️ <strong>7 {next_cutoff_month_name}</strong> kesimine kadar kendi kartına dokunma."
+            f"<strong>7 {next_cutoff_month_name}</strong> kesimine kadar kendi kartına dokunma"
         )
     return salary_month_key, text, is_pause
 
@@ -188,52 +238,44 @@ def render_payment_cycle_banner(month_key):
     except Exception:
         return
     wife_month = AYLAR_TR[wife_cutoff.month - 1]
-    my_month = AYLAR_TR[my_cutoff.month - 1]
     payday_month = AYLAR_TR[salary_payday.month - 1]
     prev_wife_cutoff = date(prev2_year, prev2_month, min(30, calendar.monthrange(prev2_year, prev2_month)[1]))
     wife_spend_start = prev_wife_cutoff + timedelta(days=1)
     wife_spend_end = date(prev_year, prev_month, 7)
     my_spend_start = date(prev_year, prev_month, 8)
     my_spend_end = wife_cutoff
-    summary = (
-        f"📅 <strong>{wife_cutoff.day} {wife_month}</strong> eş kesimi · "
-        f"<strong>{my_cutoff.day} {my_month}</strong> senin kesimin · "
-        f"<strong>{salary_payday.day} {payday_month}</strong> maaşla ödeme ({wife_month} harcamaları)"
-    )
-    spend_ranges = (
-        '<div style="margin-top:4px;color:#aebed3;font-size:.82rem;">'
-        f"💳 Bu dönemin harcama aralığı: Eş kartı <strong>{format_date_range_tr(wife_spend_start, wife_spend_end)}</strong> · "
-        f"Senin kartın <strong>{format_date_range_tr(my_spend_start, my_spend_end)}</strong>"
-        "</div>"
-    )
+    wife_range = format_date_range_tr(wife_spend_start, wife_spend_end)
+    my_range = format_date_range_tr(my_spend_start, my_spend_end)
     salary_month_key, status_text, is_pause = active_spending_status(today_tr())
     if salary_month_key != month_key:
         status_text += f" · Güncel harcama dönemi: <strong>{month_label_tr(salary_month_key)}</strong>"
-    status_color = "#fde68a" if is_pause else "#8cebd7"
-    live_status = (
-        '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(99,216,194,.2);'
-        f'color:{status_color};font-size:.86rem;font-weight:650;">'
-        f"{status_text}"
-        "</div>"
-    )
+    card_cls = "cycle-card cycle-card--pause" if is_pause else "cycle-card"
+    dot_color = "var(--amber)" if is_pause else "var(--accent)"
     st.markdown(
-        '<div style="background:linear-gradient(135deg,rgba(24,38,58,.92),rgba(17,28,45,.92));'
-        'border:1px solid rgba(99,216,194,.24);border-radius:14px;padding:11px 16px;'
-        'margin:-0.35rem 0 1rem;color:#dce7f5;font-size:.9rem;line-height:1.45;">'
-        f"<div>{summary}</div>{spend_ranges}{live_status}</div>",
+        f'<div class="{card_cls}">'
+        f'<div class="cycle-top"><strong>{salary_payday.day} {payday_month} maaşla ödeme</strong> '
+        f'<span class="cycle-meta">({wife_month} harcamaları · Eş kartı {wife_range} · Senin kartın {my_range})</span></div>'
+        f'<div class="cycle-live"><span class="status-dot" style="background:{dot_color}"></span><div>{status_text}</div></div>'
+        "</div>",
         unsafe_allow_html=True,
     )
 
 def section(icon, title, subtitle=""):
+    sub_html = f'<div class="section-sub">{html.escape(subtitle)}</div>' if subtitle else ""
     st.markdown(
-        f'<div class="section-head"><span class="section-icon">{icon}</span><div><div class="section-title">{title}</div><div class="section-sub">{subtitle}</div></div></div>',
+        f'<div class="section-head"><div class="section-title">{html.escape(title)}</div>{sub_html}</div>',
         unsafe_allow_html=True,
     )
 
 
-def title_hero(month_label, subtitle="Aile gelirleri, ödemeler ve kart harcamaları tek yerde."):
+def title_hero(month_label, subtitle="Aile gelirleri, ödemeler ve kart harcamaları tek yerde.", closed=False):
+    dot_color = "var(--amber)" if closed else "var(--accent)"
+    badge_text = "Kapalı dönem" if closed else "Açık dönem"
     st.markdown(
-        f'<div class="app-hero"><span class="period">📅 {month_label}</span><div class="eyebrow">AİLE FİNANS PANELİ</div><h1>Paranızın nereye gittiğini görün.</h1><p>{subtitle}</p></div>',
+        '<div class="page-header">'
+        f'<div><h1 class="page-title">{html.escape(month_label)}</h1><p class="page-sub">{html.escape(subtitle)}</p></div>'
+        f'<span class="status-badge"><span class="status-dot" style="background:{dot_color}"></span>{badge_text}</span>'
+        "</div>",
         unsafe_allow_html=True,
     )
 
@@ -1365,21 +1407,24 @@ months_by_year = {year: [month for month in range(1, 13)
 current_month = now.strftime("%Y-%m")
 if current_month not in month_options:
     current_month = month_options[0]
-PAGE_HOME = "🏠 Genel Bakış"
-PAGE_BUDGET = "🗓️ Bütçe ve Borçlar"
-PAGE_IMPORT = "📥 Ekstre İçe Aktar"
-PAGE_CARDS = "💳 Kartlar ve Ekstreler"
-PAGE_ANALYSIS = "🔎 Harcama Analizi"
-PAGE_COMPARE = "📊 Ay Karşılaştırma"
-PAGE_DATA = "⚙️ Veri Yönetimi"
+PAGE_HOME = "Genel Bakış"
+PAGE_BUDGET = "Bütçe ve Borçlar"
+PAGE_IMPORT = "Ekstre İçe Aktar"
+PAGE_CARDS = "Kartlar ve Ekstreler"
+PAGE_ANALYSIS = "Harcama Analizi"
+PAGE_COMPARE = "Ay Karşılaştırma"
+PAGE_DATA = "Veri Yönetimi"
 VALID_PAGES = {PAGE_HOME, PAGE_BUDGET}
 if st.session_state.get("app_page") not in VALID_PAGES:
     st.session_state["app_page"] = PAGE_HOME
 with st.sidebar:
-    st.markdown("## 💠 Aile Bütçe")
-    st.markdown(f'<span class="pill">● Ortak bütçe paneli</span><div class="small-muted" style="margin-top:8px">{auth.get("email", "Giriş yapıldı")}</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="sidebar-brand">Aile Bütçe</div>'
+        f'<div class="sidebar-sub">{html.escape(str(auth.get("email", "Ortak erişim")))}</div>',
+        unsafe_allow_html=True,
+    )
     st.divider()
-    st.caption("MENÜ")
+    st.caption("Menü")
     for nav_page in (PAGE_HOME, PAGE_BUDGET):
         if st.button(nav_page, key=f"nav_{nav_page}", width="stretch",
                      type="primary" if st.session_state["app_page"] == nav_page else "secondary"):
@@ -1405,7 +1450,7 @@ with st.sidebar:
             st.session_state["active_month_preference_error"] = str(pref_exc)
             print(f"[MONTH_PREF] save failed: {type(pref_exc).__name__}: {pref_exc}", flush=True)
 
-    st.caption("DÖNEM SEÇİMİ")
+    st.caption("Dönem seçimi")
     selected_year = st.selectbox("Yıl", year_options, key="active_year",
                                  on_change=persist_active_month_preference,
                                  label_visibility="collapsed")
@@ -1418,12 +1463,12 @@ with st.sidebar:
                                          on_change=persist_active_month_preference,
                                          label_visibility="collapsed")
     selected_month = f"{selected_year}-{selected_month_number:02d}"
-    st.caption("Ekim 2026 – Aralık 2030 · 2026: Ekim–Aralık")
+    st.caption("Ekim 2026 – Aralık 2030")
     if st.session_state.get("active_month_preference_error"):
         st.caption("Dönem tercihi kaydedilemedi:")
         st.code(st.session_state["active_month_preference_error"])
     st.divider()
-    if st.button("↪ Güvenli çıkış", width="stretch"):
+    if st.button("Çıkış yap", width="stretch"):
         logout()
 page = st.session_state["app_page"]
 
@@ -1466,171 +1511,243 @@ if month_closed and page != PAGE_HOME:
     st.warning(f"🔒 {month_label} kapalı. Bu dönemin bütçesi kilitli; düzeltme gerekiyorsa Ana sayfadaki Ayı yeniden aç düğmesini kullan.")
 
 if page == PAGE_HOME:
-    title_hero(month_label, "Ailenin bütçesini, kart ekstrelerini ve harcamalarını tek ekrandan yönet.")
+    title_hero(month_label, "Aile gelirleri, kart borçları ve sabit ödemeler", closed=month_closed)
     render_payment_cycle_banner(selected_month)
     txdf = pd.DataFrame(tx_rows)
     statement_spend = 0.0
     if not txdf.empty and "amount" in txdf:
         txdf["amount"] = pd.to_numeric(txdf["amount"], errors="coerce").fillna(0)
-        statement_spend = txdf[~txdf.get("transactionType", pd.Series(index=txdf.index, dtype=str)).astype(str).str.lower().isin(["payment", "card_payment", "kart ödemesi"])] ["amount"].sum()
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("💚 Toplam gelir", money(total_income))
-    c2.metric("🧾 Planlanan ödemeler", money(total_expenses))
-    c3.metric("✨ Planlanan kalan", money(net_cash))
-    c4.metric("💳 Kart harcaması", money(statement_spend))
+        statement_spend = txdf[~txdf.get("transactionType", pd.Series(index=txdf.index, dtype=str)).astype(str).str.lower().isin(["payment", "card_payment", "kart ödemesi"])]["amount"].sum()
 
-    st.markdown("### ⚡ Hızlı tutar")
-    quick_cards = safe_load_collection(uid, "cards")
-    quick_card_names = [str(c.get("name", "")).strip() for c in quick_cards if str(c.get("name", "")).strip()]
-    # Varsayılan kartlar Firestore'da henüz kayıtlı olmasalar bile hızlı seçimde görünür.
-    default_quick_cards = ["Akbank Kredi Kartı F", "Akbank A", "Ziraat A", "İşbank F"]
-    quick_card_options = list(dict.fromkeys(default_quick_cards + quick_card_names))
-    preference_key = "quick_card_preference"
+    card_expenses_total = sum(float(expenses.get(name, 0) or 0) for name in CARD_EXPENSE_NAMES if name in expenses)
+    fixed_expenses_total = sum(float(v or 0) for k, v in expenses.items() if k not in CARD_EXPENSE_NAMES)
+    if total_income > 0 and net_cash >= 0:
+        net_meta = f"%{round((net_cash / total_income) * 100, 1):g} kalan".replace(".", ",")
+        net_cls = "kpi-value kpi-value--pos"
+    elif net_cash < 0:
+        net_meta = "Bütçe açığı"
+        net_cls = "kpi-value kpi-value--neg"
+    else:
+        net_meta = "Gelir bekleniyor"
+        net_cls = "kpi-value"
 
-    # Kart seçimi Firestore'da saklanır ve kullanıcı değiştirene kadar korunur.
-    if not st.session_state.get("quick_card_preference_loaded"):
-        try:
-            preference_doc = get_document("app_meta", f"{uid}_quick_card_preference")
-            saved_card = str((preference_doc or {}).get("card", quick_card_options[0]))
-        except Exception:
-            saved_card = quick_card_options[0]
-        if saved_card not in quick_card_options:
-            quick_card_options.append(saved_card)
-        st.session_state[preference_key] = saved_card
-        st.session_state["quick_card_preference_loaded"] = True
-
-    def persist_quick_card_preference():
-        selected_card = st.session_state.get(preference_key, quick_card_options[0])
-        doc_id = f"{uid}_quick_card_preference"
-        payload = {"ownerUid": uid, "key": "quick_card_preference", "card": selected_card,
-                   "updatedAt": datetime.utcnow().isoformat(timespec="seconds")}
-        try:
-            existing_preference = get_document("app_meta", doc_id)
-            if existing_preference:
-                write_document("app_meta", doc_id, payload)
-            else:
-                create_document("app_meta", payload, doc_id=doc_id)
-            st.session_state.pop("quick_card_preference_error", None)
-        except Exception as exc:
-            st.session_state["quick_card_preference_error"] = str(exc)
-
-    # Varsayılan davranış kartın mevcut aylık tutarını düzenlemektir.
-    # Kart veya ay değiştiğinde ilgili kayıttaki mevcut değer otomatik doldurulur.
-    selected_card_for_prefill = st.session_state.get(preference_key, quick_card_options[0])
-    quick_amount_context = f"{selected_month}|{selected_card_for_prefill}"
-    if st.session_state.get("_quick_card_amount_context") != quick_amount_context:
-        current_card_amount = float(expenses.get(selected_card_for_prefill, 0) or 0)
-        if current_card_amount.is_integer():
-            st.session_state["quick_card_total_amount_text"] = str(int(current_card_amount))
-        else:
-            st.session_state["quick_card_total_amount_text"] = f"{current_card_amount:.2f}".rstrip("0").rstrip(".")
-        st.session_state["_quick_card_amount_context"] = quick_amount_context
-
-    quick_mode = st.radio(
-        "Ne kaydedeceksin?",
-        ["Kart toplamını güncelle", "Genel harcama toplamı ekle"],
-        horizontal=True,
-        index=0,
-        key="quick_total_mode_v8",
-        help="İlk seçenek seçili kartın bu aya ait borç/ekstre toplamını değiştirir; yeni harcama satırı oluşturmaz. İkinci seçenek kart ayrımı olmayan bir genel toplam kaydı ekler.",
+    st.markdown(
+        '<div class="kpi-grid">'
+        f'<div class="kpi-card"><div class="kpi-label">Toplam gelir</div><div class="kpi-value">{money(total_income)}</div><div class="kpi-meta">{len(income)} gelir kalemi</div></div>'
+        f'<div class="kpi-card"><div class="kpi-label">Planlanan ödemeler</div><div class="kpi-value">{money(total_expenses)}</div><div class="kpi-meta">Kart {money(card_expenses_total)} · Sabit {money(fixed_expenses_total)}</div></div>'
+        f'<div class="kpi-card"><div class="kpi-label">Planlanan kalan</div><div class="{net_cls}">{money(net_cash)}</div><div class="kpi-meta">{net_meta}</div></div>'
+        f'<div class="kpi-card"><div class="kpi-label">Kart harcaması</div><div class="kpi-value">{money(statement_spend)}</div><div class="kpi-meta">Ekstre / hızlı kayıt</div></div>'
+        '</div>',
+        unsafe_allow_html=True,
     )
 
-    if quick_mode == "Kart toplamını güncelle":
-        quick_a, quick_b = st.columns([1.15, 1.5])
-        with quick_a:
-            quick_card = st.selectbox(
-                "Kart / hesap",
-                quick_card_options,
-                key=preference_key,
-                on_change=persist_quick_card_preference,
-            )
-        with quick_b:
-            # A text field avoids number_input's separate "Enter to apply" step and forced .00.
-            quick_amount_text = st.text_input(
-                "Güncel kart borcu (TL)", key="quick_card_total_amount_text",
-                placeholder="Örn. 54000",
-            )
-        st.caption(f"Seçili ay: {month_label}. Bu işlem yalnızca **{quick_card}** kaleminin aylık tutarını değiştirir. Mevcut tutar: {money(expenses.get(quick_card, 0))}. Harcama/ekstre işlem satırı eklenmez.")
-        if st.button("💾 Kart borcunu güncelle", type="primary", width="stretch", key="quick_update_card_total", disabled=month_closed):
+    with st.container(border=True):
+        section("", "Hızlı tutar", "Seçili kartın aylık borcunu doğrudan güncelle")
+        quick_cards = safe_load_collection(uid, "cards")
+        quick_card_names = [str(c.get("name", "")).strip() for c in quick_cards if str(c.get("name", "")).strip()]
+        # Varsayılan kartlar Firestore'da henüz kayıtlı olmasalar bile hızlı seçimde görünür.
+        default_quick_cards = ["Akbank Kredi Kartı F", "Akbank A", "Ziraat A", "İşbank F"]
+        quick_card_options = list(dict.fromkeys(default_quick_cards + quick_card_names))
+        preference_key = "quick_card_preference"
+
+        # Kart seçimi Firestore'da saklanır ve kullanıcı değiştirene kadar korunur.
+        if not st.session_state.get("quick_card_preference_loaded"):
             try:
-                raw_amount = str(quick_amount_text or "").strip().replace("₺", "").replace("TL", "").replace("tl", "").replace(" ", "")
-                if not raw_amount:
-                    raise ValueError("Lütfen kart borcu tutarını girin.")
-                if "," in raw_amount and "." in raw_amount:
-                    # Turkish: 54.000,50; English: 54,000.50
-                    if raw_amount.rfind(",") > raw_amount.rfind("."):
-                        raw_amount = raw_amount.replace(".", "").replace(",", ".")
-                    else:
-                        raw_amount = raw_amount.replace(",", "")
-                elif "," in raw_amount:
-                    if re.fullmatch(r"\d{1,3}(,\d{3})+", raw_amount):
-                        raw_amount = raw_amount.replace(",", "")
-                    elif re.fullmatch(r"\d+,\d{1,2}", raw_amount):
-                        raw_amount = raw_amount.replace(",", ".")
-                    else:
-                        raise ValueError("Tutarı 54000, 54.000 veya 54.000,50 biçiminde girin.")
-                elif "." in raw_amount:
-                    if re.fullmatch(r"\d{1,3}(\.\d{3})+", raw_amount):
-                        raw_amount = raw_amount.replace(".", "")
-                    elif re.fullmatch(r"\d+\.\d{1,2}", raw_amount):
-                        pass
-                    else:
-                        raise ValueError("Tutarı 54000, 54.000 veya 54.000,50 biçiminde girin.")
-                quick_amount = float(raw_amount)
-                if quick_amount < 0:
-                    raise ValueError("Kart borcu negatif olamaz.")
-                updated_expenses = dict(expenses)
-                updated_expenses[quick_card] = quick_amount
-                with st.status("Kart borcu kaydediliyor…", expanded=True) as save_status:
-                    save_status.write("Ayın kapanış durumu kontrol ediliyor.")
-                    save_budget(uid, selected_month, {
-                        "income": income,
-                        "expenses": updated_expenses,
-                        "notes": budget.get("notes", ""),
-                        "removedExpenses": sorted(removed_expenses - {quick_card}),
-                        "debtMeta": budget.get("debtMeta", {}) or {},
-                        "ekDersMeta": budget.get("ekDersMeta", {}) or {},
-                    })
-                    save_status.update(label="Kart borcu Firebase'e kaydedildi.", state="complete", expanded=False)
-                display_amount = f"{quick_amount:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-                if display_amount.endswith(",00"):
-                    display_amount = display_amount[:-3]
-                st.success(f"{quick_card} borcu {month_label} için {display_amount} TL olarak güncellendi.")
-                st.rerun()
+                preference_doc = get_document("app_meta", f"{uid}_quick_card_preference")
+                saved_card = str((preference_doc or {}).get("card", quick_card_options[0]))
+            except Exception:
+                saved_card = quick_card_options[0]
+            if saved_card not in quick_card_options:
+                quick_card_options.append(saved_card)
+            st.session_state[preference_key] = saved_card
+            st.session_state["quick_card_preference_loaded"] = True
+
+        def persist_quick_card_preference():
+            selected_card = st.session_state.get(preference_key, quick_card_options[0])
+            doc_id = f"{uid}_quick_card_preference"
+            payload = {"ownerUid": uid, "key": "quick_card_preference", "card": selected_card,
+                       "updatedAt": datetime.utcnow().isoformat(timespec="seconds")}
+            try:
+                existing_preference = get_document("app_meta", doc_id)
+                if existing_preference:
+                    write_document("app_meta", doc_id, payload)
+                else:
+                    create_document("app_meta", payload, doc_id=doc_id)
+                st.session_state.pop("quick_card_preference_error", None)
             except Exception as exc:
-                print(f"[BUDGET_SAVE] failed: {type(exc).__name__}: {exc}", flush=True)
-                st.error(f"Kart borcu kaydedilemedi ({type(exc).__name__}): {exc}")
-    else:
-        st.caption("Bu alan yalnızca kart ayrımı olmayan genel toplam kaydı ekler. Ayrıntılı ekstrede aynı tutar varsa iki kez sayılmaması için yalnızca bir yöntemi kullan.")
-        quick_general_amount = st.number_input(
-            "Genel harcama toplamı (TL)", min_value=0.01, value=100.0,
-            step=100.0, format="%.2f", key="quick_general_total_amount_v8",
+                st.session_state["quick_card_preference_error"] = str(exc)
+
+        # Varsayılan davranış kartın mevcut aylık tutarını düzenlemektir.
+        # Kart veya ay değiştiğinde ilgili kayıttaki mevcut değer otomatik doldurulur.
+        selected_card_for_prefill = st.session_state.get(preference_key, quick_card_options[0])
+        quick_amount_context = f"{selected_month}|{selected_card_for_prefill}"
+        if st.session_state.get("_quick_card_amount_context") != quick_amount_context:
+            current_card_amount = float(expenses.get(selected_card_for_prefill, 0) or 0)
+            if current_card_amount.is_integer():
+                st.session_state["quick_card_total_amount_text"] = str(int(current_card_amount))
+            else:
+                st.session_state["quick_card_total_amount_text"] = f"{current_card_amount:.2f}".rstrip("0").rstrip(".")
+            st.session_state["_quick_card_amount_context"] = quick_amount_context
+
+        quick_mode = st.radio(
+            "Ne kaydedeceksin?",
+            ["Kart toplamını güncelle", "Genel harcama toplamı ekle"],
+            horizontal=True,
+            index=0,
+            key="quick_total_mode_v8",
+            help="İlk seçenek seçili kartın bu aya ait borç/ekstre toplamını değiştirir; yeni harcama satırı oluşturmaz. İkinci seçenek kart ayrımı olmayan bir genel toplam kaydı ekler.",
         )
-        if st.button("➕ Genel toplam kaydını ekle", type="primary", width="stretch", key="quick_save_general_total_v8", disabled=month_closed):
-            today = today_tr()
-            row = {
-                "date": today.isoformat(), "calendarMonth": today.strftime("%Y-%m"),
-                "month": today.strftime("%Y-%m"), "statementMonth": today.strftime("%Y-%m"),
-                "amount": float(quick_general_amount),
-                "description": "Genel toplam harcama (ayrıntısız)",
-                "category": "Toplam harcama", "merchant": "Genel toplam",
-                "subcategory": "Toplu tutar kaydı", "owner": "Belirsiz",
-                "card": "Genel toplam (kart ayrımı yok)",
-                "transactionType": "quick_total", "sourceRowId": "",
-            }
-            try:
-                add_transaction(uid, row)
-                st.success(f"{money(quick_general_amount)} genel toplam kaydı eklendi.")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Genel toplam kaydedilemedi: {exc}")
+
+        if quick_mode == "Kart toplamını güncelle":
+            quick_a, quick_b = st.columns([1.15, 1.5])
+            with quick_a:
+                quick_card = st.selectbox(
+                    "Kart / hesap",
+                    quick_card_options,
+                    key=preference_key,
+                    on_change=persist_quick_card_preference,
+                )
+            with quick_b:
+                # A text field avoids number_input's separate "Enter to apply" step and forced .00.
+                quick_amount_text = st.text_input(
+                    "Güncel kart borcu (TL)", key="quick_card_total_amount_text",
+                    placeholder="Örn. 54000",
+                )
+            st.caption(f"Seçili ay: {month_label} · Mevcut tutar: {money(expenses.get(quick_card, 0))} · Yalnızca {quick_card} kalemi güncellenir")
+            if st.button("Kart borcunu güncelle", type="primary", width="stretch", key="quick_update_card_total", disabled=month_closed):
+                try:
+                    raw_amount = str(quick_amount_text or "").strip().replace("₺", "").replace("TL", "").replace("tl", "").replace(" ", "")
+                    if not raw_amount:
+                        raise ValueError("Lütfen kart borcu tutarını girin.")
+                    if "," in raw_amount and "." in raw_amount:
+                        # Turkish: 54.000,50; English: 54,000.50
+                        if raw_amount.rfind(",") > raw_amount.rfind("."):
+                            raw_amount = raw_amount.replace(".", "").replace(",", ".")
+                        else:
+                            raw_amount = raw_amount.replace(",", "")
+                    elif "," in raw_amount:
+                        if re.fullmatch(r"\d{1,3}(,\d{3})+", raw_amount):
+                            raw_amount = raw_amount.replace(",", "")
+                        elif re.fullmatch(r"\d+,\d{1,2}", raw_amount):
+                            raw_amount = raw_amount.replace(",", ".")
+                        else:
+                            raise ValueError("Tutarı 54000, 54.000 veya 54.000,50 biçiminde girin.")
+                    elif "." in raw_amount:
+                        if re.fullmatch(r"\d{1,3}(\.\d{3})+", raw_amount):
+                            raw_amount = raw_amount.replace(".", "")
+                        elif re.fullmatch(r"\d+\.\d{1,2}", raw_amount):
+                            pass
+                        else:
+                            raise ValueError("Tutarı 54000, 54.000 veya 54.000,50 biçiminde girin.")
+                    quick_amount = float(raw_amount)
+                    if quick_amount < 0:
+                        raise ValueError("Kart borcu negatif olamaz.")
+                    updated_expenses = dict(expenses)
+                    updated_expenses[quick_card] = quick_amount
+                    with st.status("Kart borcu kaydediliyor…", expanded=True) as save_status:
+                        save_status.write("Ayın kapanış durumu kontrol ediliyor.")
+                        save_budget(uid, selected_month, {
+                            "income": income,
+                            "expenses": updated_expenses,
+                            "notes": budget.get("notes", ""),
+                            "removedExpenses": sorted(removed_expenses - {quick_card}),
+                            "debtMeta": budget.get("debtMeta", {}) or {},
+                            "ekDersMeta": budget.get("ekDersMeta", {}) or {},
+                        })
+                        save_status.update(label="Kart borcu Firebase'e kaydedildi.", state="complete", expanded=False)
+                    display_amount = f"{quick_amount:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                    if display_amount.endswith(",00"):
+                        display_amount = display_amount[:-3]
+                    st.success(f"{quick_card} borcu {month_label} için {display_amount} TL olarak güncellendi.")
+                    st.rerun()
+                except Exception as exc:
+                    print(f"[BUDGET_SAVE] failed: {type(exc).__name__}: {exc}", flush=True)
+                    st.error(f"Kart borcu kaydedilemedi ({type(exc).__name__}): {exc}")
+        else:
+            st.caption("Bu alan yalnızca kart ayrımı olmayan genel toplam kaydı ekler. Ayrıntılı ekstrede aynı tutar varsa iki kez sayılmaması için yalnızca bir yöntemi kullan.")
+            quick_general_amount = st.number_input(
+                "Genel harcama toplamı (TL)", min_value=0.01, value=100.0,
+                step=100.0, format="%.2f", key="quick_general_total_amount_v8",
+            )
+            if st.button("Genel toplam kaydını ekle", type="primary", width="stretch", key="quick_save_general_total_v8", disabled=month_closed):
+                today = today_tr()
+                row = {
+                    "date": today.isoformat(), "calendarMonth": today.strftime("%Y-%m"),
+                    "month": today.strftime("%Y-%m"), "statementMonth": today.strftime("%Y-%m"),
+                    "amount": float(quick_general_amount),
+                    "description": "Genel toplam harcama (ayrıntısız)",
+                    "category": "Toplam harcama", "merchant": "Genel toplam",
+                    "subcategory": "Toplu tutar kaydı", "owner": "Belirsiz",
+                    "card": "Genel toplam (kart ayrımı yok)",
+                    "transactionType": "quick_total", "sourceRowId": "",
+                }
+                try:
+                    add_transaction(uid, row)
+                    st.success(f"{money(quick_general_amount)} genel toplam kaydı eklendi.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Genel toplam kaydedilemedi: {exc}")
 
     if st.session_state.get("quick_card_preference_error"):
         st.caption("Kart tercihi bu oturumda korundu ancak kalıcı kaydedilemedi. Firestore Rules içinde app_meta koleksiyonuna erişimi kontrol edin.")
 
+    section("", "Gelir ve ödeme planı", f"{month_label} dağılımı")
+    if income or expenses:
+        def _build_plan_rows(items_dict, total_val, bar_color_fn):
+            sorted_items = sorted(((str(k), float(v or 0)) for k, v in items_dict.items()), key=lambda x: x[1], reverse=True)
+            if not sorted_items:
+                return '<div class="small-muted">Kayıt yok</div>'
+            max_val = max((v for _, v in sorted_items), default=1.0) or 1.0
+            rows_html = []
+            for name, val in sorted_items:
+                pct = max(2, min(100, round((val / max_val) * 100))) if val > 0 else 0
+                color = bar_color_fn(name)
+                rows_html.append(
+                    '<div class="plan-row">'
+                    f'<div class="plan-row-top"><span class="plan-row-name">{html.escape(name)}</span>'
+                    f'<span class="plan-row-val">{money(val)}</span></div>'
+                    f'<div class="plan-bar-track"><div class="plan-bar-fill" style="width:{pct}%;background:{color}"></div></div>'
+                    '</div>'
+                )
+            return "".join(rows_html)
+
+        inc_rows_html = _build_plan_rows(income, total_income, lambda _: "var(--accent)")
+        exp_rows_html = _build_plan_rows(
+            expenses,
+            total_expenses,
+            lambda n: "#60a5fa" if n in CARD_EXPENSE_NAMES else "#94a3b8",
+        )
+        st.markdown(
+            '<div class="plan-grid">'
+            f'<div class="plan-card"><div class="plan-card-head"><span class="plan-card-title">Gelirler</span><span class="plan-card-total">{money(total_income)}</span></div>{inc_rows_html}</div>'
+            f'<div class="plan-card"><div class="plan-card-head"><span class="plan-card-title">Ödemeler</span><span class="plan-card-total">{money(total_expenses)}</span></div>{exp_rows_html}</div>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+
+        all_items = [{"Tür": "Gelir", "Kalem": k, "Tutar (TL)": float(v or 0)} for k, v in income.items()]
+        all_items += [{"Tür": "Ödeme", "Kalem": k, "Tutar (TL)": float(v or 0)} for k, v in expenses.items()]
+        bd = pd.DataFrame(all_items)
+        bd["Tutar etiketi"] = bd["Tutar (TL)"].map(money)
+        fig = px.bar(
+            bd, x="Tutar (TL)", y="Kalem", color="Tür", text="Tutar etiketi",
+            orientation="h", barmode="group", template="plotly_dark", height=max(260, min(420, 28 * len(bd) + 60)),
+            color_discrete_map={"Gelir": "#34d399", "Ödeme": "#60a5fa"},
+        )
+        fig.update_traces(textposition="outside", textfont=dict(color="#f1f5f9", size=11), cliponaxis=False)
+        x_max = float(bd["Tutar (TL)"].max()) if not bd.empty else 0
+        fig.update_layout(
+            paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+            margin=dict(l=0, r=96, t=8, b=8), legend_title_text="",
+            xaxis_title="", yaxis_title="", font=dict(color="#cbd5e1", size=11),
+            xaxis=dict(range=[0, x_max * 1.38 if x_max else 1], gridcolor="rgba(255,255,255,0.06)"),
+            yaxis=dict(categoryorder="total ascending"),
+        )
+        st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+    else:
+        st.info("Bu ayın bütçesini Bütçe ve Borçlar bölümünden girebilirsin.")
+
     # Month close controls live on Home; statement-specific modules are no longer exposed.
-    st.markdown("---")
-    section("🔒", "Ayı kapat", f"Seçili dönem: {month_label}")
     current_month_statements = [
         s for s in safe_load_collection(uid, "statements")
         if str(s.get("month", "")) == selected_month
@@ -1639,72 +1756,57 @@ if page == PAGE_HOME:
         s for s in current_month_statements
         if s.get("closed") or s.get("status") in ["Kesildi", "Ödendi"]
     ]
-    st.caption(
-        f"{len(closed_card_statements)} kart ekstresi daha önce kapatılmış. "
-        "Gelir ve kart tutarlarını kontrol ettikten sonra ayı kapatabilirsin."
-    )
-    if month_closed:
-        st.success(f"🔒 {month_label} kapalı. Bütçe ve yeni harcama kayıtları kilitli.")
-        if st.button("🔓 Ayı yeniden aç", key=f"home_reopen_month_{selected_month}", width="stretch"):
-            try:
-                set_month_closure(uid, selected_month, False)
-                for statement in current_month_statements:
-                    if statement.get("closed") or statement.get("status") in ["Kesildi", "Ödendi"]:
-                        sid = statement.get("id") or f"{uid}_{selected_month}_{re.sub(r'[^a-zA-Z0-9]+','-',str(statement.get('card','Kart'))).strip('-').lower()}"
-                        write_document("statements", sid, {
-                            "ownerUid": uid, "month": selected_month,
-                            "card": str(statement.get("card", "")),
-                            "status": "Açık", "closed": False,
-                            "updatedAt": datetime.utcnow().isoformat(timespec="seconds")
-                        })
-                st.success(f"{month_label} yeniden açıldı.")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Ay yeniden açılamadı: {exc}")
-    else:
-        confirm_month_close_home = st.checkbox(
-            f"{month_label} için tutarları kontrol ettim; ayı kapatmaya hazırım.",
-            key=f"home_confirm_month_close_{selected_month}"
+    with st.expander(f"Dönem kapanışı · {month_label} ({'Kapalı' if month_closed else 'Açık'})", expanded=month_closed):
+        st.caption(
+            f"{len(closed_card_statements)} kart ekstresi daha önce kapatılmış · "
+            "Gelir ve kart tutarlarını kontrol ettikten sonra ayı kapatabilirsin"
         )
-        if st.button(
-            "🔒 Ayı kapat", key=f"home_close_month_{selected_month}",
-            type="primary", width="stretch", disabled=not confirm_month_close_home
-        ):
-            try:
-                set_month_closure(uid, selected_month, True, tx_rows)
-                # After closing a month, advance the active period to the next month.
-                year, month = map(int, selected_month.split("-"))
-                next_year, next_month = add_months(year, month, 1)
-                next_month_key = f"{next_year}-{next_month:02d}"
-                if next_month_key in month_options:
-                    set_active_month_preference(uid, next_month_key)
-                    next_year, next_month_number = map(int, next_month_key.split("-"))
-                    st.session_state["active_year"] = next_year
-                    st.session_state["active_month_number"] = next_month_number
-                st.success(f"{month_label} kapatıldı. Aktif dönem sonraki aya alındı.")
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Ay kapatılamadı: {exc}")
-
-    left = st.container()
-    with left:
-        section("💰", "Gelir ve ödeme planı", "Aktif ayın özeti")
-        all_items = [{"Tür": "Gelir", "Kalem": k, "Tutar (TL)": float(v or 0)} for k,v in income.items()]
-        all_items += [{"Tür": "Ödeme", "Kalem": k, "Tutar (TL)": float(v or 0)} for k,v in expenses.items()]
-        if all_items:
-            bd = pd.DataFrame(all_items)
-            bd["Tutar etiketi"] = bd["Tutar (TL)"].map(money)
-            fig = px.bar(bd, x="Tutar (TL)", y="Kalem", color="Tür", text="Tutar etiketi", orientation="h", barmode="group", template="plotly_dark", height=300)
-            fig.update_traces(textposition="outside", textfont=dict(color="#ffffff", size=10), cliponaxis=False)
-            x_max = float(bd["Tutar (TL)"].max()) if not bd.empty else 0
-            fig.update_layout(margin=dict(l=0,r=100,t=5,b=5), legend_title_text="", xaxis_title="TL", yaxis_title="", font=dict(color="#edf4ff",size=11), xaxis=dict(range=[0, x_max * 1.4 if x_max else 1]))
-            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+        if month_closed:
+            st.success(f"{month_label} kapalı. Bütçe ve yeni harcama kayıtları kilitli.")
+            if st.button("Ayı yeniden aç", key=f"home_reopen_month_{selected_month}", width="stretch"):
+                try:
+                    set_month_closure(uid, selected_month, False)
+                    for statement in current_month_statements:
+                        if statement.get("closed") or statement.get("status") in ["Kesildi", "Ödendi"]:
+                            sid = statement.get("id") or f"{uid}_{selected_month}_{re.sub(r'[^a-zA-Z0-9]+','-',str(statement.get('card','Kart'))).strip('-').lower()}"
+                            write_document("statements", sid, {
+                                "ownerUid": uid, "month": selected_month,
+                                "card": str(statement.get("card", "")),
+                                "status": "Açık", "closed": False,
+                                "updatedAt": datetime.utcnow().isoformat(timespec="seconds")
+                            })
+                    st.success(f"{month_label} yeniden açıldı.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Ay yeniden açılamadı: {exc}")
         else:
-            st.info("Bu ayın bütçesini Bütçe ve Borçlar bölümünden girebilirsin.")
+            confirm_month_close_home = st.checkbox(
+                f"{month_label} için tutarları kontrol ettim; ayı kapatmaya hazırım.",
+                key=f"home_confirm_month_close_{selected_month}"
+            )
+            if st.button(
+                "Ayı kapat", key=f"home_close_month_{selected_month}",
+                type="primary", width="stretch", disabled=not confirm_month_close_home
+            ):
+                try:
+                    set_month_closure(uid, selected_month, True, tx_rows)
+                    # After closing a month, advance the active period to the next month.
+                    year, month = map(int, selected_month.split("-"))
+                    next_year, next_month = add_months(year, month, 1)
+                    next_month_key = f"{next_year}-{next_month:02d}"
+                    if next_month_key in month_options:
+                        set_active_month_preference(uid, next_month_key)
+                        next_year, next_month_number = map(int, next_month_key.split("-"))
+                        st.session_state["active_year"] = next_year
+                        st.session_state["active_month_number"] = next_month_number
+                    st.success(f"{month_label} kapatıldı. Aktif dönem sonraki aya alındı.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Ay kapatılamadı: {exc}")
     # Kategori özetleri Ekstre İçe Aktar bölümünde gösterilir; işlem defteri Genel Bakıştan kaldırıldı.
 
 elif page == PAGE_BUDGET:
-    title_hero(month_label, "Gelirini, aylık borç tutarlarını ve ödeme durumunu tek ekrandan yönet.")
+    title_hero(month_label, "Aylık gelirler, kart borçları ve sabit ödemeler", closed=month_closed)
     render_payment_cycle_banner(selected_month)
     if st.session_state.get("budget_save_notice"):
         st.success(st.session_state.pop("budget_save_notice"))
