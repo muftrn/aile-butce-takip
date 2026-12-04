@@ -1739,9 +1739,10 @@ if page == PAGE_HOME:
         fig.update_layout(
             paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
             margin=dict(l=0, r=96, t=8, b=8), legend_title_text="",
+            legend=dict(font=dict(color="#cbd5e1", size=11)),
             xaxis_title="", yaxis_title="", font=dict(color="#cbd5e1", size=11),
-            xaxis=dict(range=[0, x_max * 1.38 if x_max else 1], gridcolor="rgba(255,255,255,0.06)"),
-            yaxis=dict(categoryorder="total ascending"),
+            xaxis=dict(range=[0, x_max * 1.38 if x_max else 1], gridcolor="rgba(255,255,255,0.06)", tickfont=dict(color="#94a3b8", size=11)),
+            yaxis=dict(categoryorder="total ascending", tickfont=dict(color="#cbd5e1", size=11)),
         )
         st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
     else:
