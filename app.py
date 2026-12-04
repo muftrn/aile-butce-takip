@@ -134,6 +134,51 @@ def payment_cycle_dates(month_key):
     salary_payday = date(year, month, 15)
     return wife_cutoff, my_cutoff, salary_payday
 
+def format_date_range_tr(start_date, end_date):
+    """Format a Turkish date range compactly when both dates share a month."""
+    if start_date.month == end_date.month:
+        return f"{start_date.day}–{end_date.day} {AYLAR_TR[end_date.month - 1]}"
+    return f"{start_date.day} {AYLAR_TR[start_date.month - 1]}–{end_date.day} {AYLAR_TR[end_date.month - 1]}"
+
+def active_spending_status(today):
+    """Return the active salary month key, live status text, and pause flag for today."""
+    wife_cutoff = date(today.year, today.month, min(30, calendar.monthrange(today.year, today.month)[1]))
+    my_cutoff = date(today.year, today.month, 7)
+    next_year, next_month = add_months(today.year, today.month, 1)
+    next2_year, next2_month = add_months(today.year, today.month, 2)
+    today_month_name = AYLAR_TR[today.month - 1]
+    if today <= my_cutoff:
+        salary_month_key = f"{next_year}-{next_month:02d}"
+        salary_month_name = AYLAR_TR[next_month - 1]
+        is_pause = True
+        text = (
+            f"🟢 <strong>Şu an ({today.day} {today_month_name}):</strong> "
+            f"Eşinin kartından <strong>15 {salary_month_name}</strong> maaşını harcıyorsun · "
+            f"⏸️ <strong>{my_cutoff.day} {today_month_name}</strong> kesimine kadar kendi kartına dokunma."
+        )
+    elif today <= wife_cutoff:
+        salary_month_key = f"{next_year}-{next_month:02d}"
+        salary_month_name = AYLAR_TR[next_month - 1]
+        next_salary_month_name = AYLAR_TR[next2_month - 1]
+        is_pause = False
+        text = (
+            f"🟢 <strong>Şu an ({today.day} {today_month_name}):</strong> "
+            f"Kendi kartından <strong>15 {salary_month_name}</strong> maaşını harcıyorsun · "
+            f"<strong>{wife_cutoff.day} {today_month_name}</strong> eş kesimi sonrası eşinin kartıyla "
+            f"<strong>15 {next_salary_month_name}</strong> maaşına geçilecek."
+        )
+    else:
+        salary_month_key = f"{next2_year}-{next2_month:02d}"
+        salary_month_name = AYLAR_TR[next2_month - 1]
+        next_cutoff_month_name = AYLAR_TR[next_month - 1]
+        is_pause = True
+        text = (
+            f"🟢 <strong>Şu an ({today.day} {today_month_name}):</strong> "
+            f"Eşinin kartından <strong>15 {salary_month_name}</strong> maaşını harcıyorsun · "
+            f"⏸️ <strong>7 {next_cutoff_month_name}</strong> kesimine kadar kendi kartına dokunma."
+        )
+    return salary_month_key, text, is_pause
+
 def render_payment_cycle_banner(month_key):
     try:
         wife_cutoff, my_cutoff, salary_payday = payment_cycle_dates(month_key)
@@ -145,7 +190,8 @@ def render_payment_cycle_banner(month_key):
     wife_month = AYLAR_TR[wife_cutoff.month - 1]
     my_month = AYLAR_TR[my_cutoff.month - 1]
     payday_month = AYLAR_TR[salary_payday.month - 1]
-    wife_spend_start = date(prev2_year, prev2_month, min(30, calendar.monthrange(prev2_year, prev2_month)[1]))
+    prev_wife_cutoff = date(prev2_year, prev2_month, min(30, calendar.monthrange(prev2_year, prev2_month)[1]))
+    wife_spend_start = prev_wife_cutoff + timedelta(days=1)
     wife_spend_end = date(prev_year, prev_month, 7)
     my_spend_start = date(prev_year, prev_month, 8)
     my_spend_end = wife_cutoff
@@ -156,24 +202,25 @@ def render_payment_cycle_banner(month_key):
     )
     spend_ranges = (
         '<div style="margin-top:4px;color:#aebed3;font-size:.82rem;">'
-        f"💳 Harcama aralığı: Eş kartı <strong>{wife_spend_start.day} {AYLAR_TR[wife_spend_start.month - 1]}–{wife_spend_end.day} {AYLAR_TR[wife_spend_end.month - 1]}</strong> · "
-        f"Senin kartın <strong>{my_spend_start.day}–{my_spend_end.day} {AYLAR_TR[my_spend_end.month - 1]}</strong>"
+        f"💳 Bu dönemin harcama aralığı: Eş kartı <strong>{format_date_range_tr(wife_spend_start, wife_spend_end)}</strong> · "
+        f"Senin kartın <strong>{format_date_range_tr(my_spend_start, my_spend_end)}</strong>"
         "</div>"
     )
-    today = today_tr()
-    pause_notice = ""
-    if wife_cutoff <= today < my_cutoff:
-        pause_notice = (
-            '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(99,216,194,.2);'
-            'color:#fde68a;font-size:.86rem;font-weight:650;">'
-            "⏸️ 7'sine kadar kendi kartına dokunma (eşinin kartı yeni döneme geçer)."
-            "</div>"
-        )
+    salary_month_key, status_text, is_pause = active_spending_status(today_tr())
+    if salary_month_key != month_key:
+        status_text += f" · Güncel harcama dönemi: <strong>{month_label_tr(salary_month_key)}</strong>"
+    status_color = "#fde68a" if is_pause else "#8cebd7"
+    live_status = (
+        '<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(99,216,194,.2);'
+        f'color:{status_color};font-size:.86rem;font-weight:650;">'
+        f"{status_text}"
+        "</div>"
+    )
     st.markdown(
         '<div style="background:linear-gradient(135deg,rgba(24,38,58,.92),rgba(17,28,45,.92));'
         'border:1px solid rgba(99,216,194,.24);border-radius:14px;padding:11px 16px;'
         'margin:-0.35rem 0 1rem;color:#dce7f5;font-size:.9rem;line-height:1.45;">'
-        f"<div>{summary}</div>{spend_ranges}{pause_notice}</div>",
+        f"<div>{summary}</div>{spend_ranges}{live_status}</div>",
         unsafe_allow_html=True,
     )
 
