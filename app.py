@@ -86,7 +86,7 @@ label,[data-testid="stWidgetLabel"] p,[data-testid="stWidgetLabel"] label,[data-
 .cycle-card--pause{border-left-color:var(--amber)}
 .cycle-top{font-size:.875rem;color:var(--text);line-height:1.45}
 .cycle-meta{color:var(--muted);font-size:.82rem}
-.cycle-live{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;align-items:flex-start;gap:8px;font-size:.85rem;line-height:1.45;color:var(--text-secondary)}
+.cycle-live{display:flex;align-items:flex-start;gap:8px;font-size:.85rem;line-height:1.45;color:var(--text-secondary)}
 .cycle-live .status-dot{margin-top:6px}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin-bottom:20px}
 .kpi-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:6px}
@@ -230,22 +230,6 @@ def active_spending_status(today):
     return salary_month_key, text, is_pause
 
 def render_payment_cycle_banner(month_key):
-    try:
-        wife_cutoff, my_cutoff, salary_payday = payment_cycle_dates(month_key)
-        year, month = map(int, month_key.split("-"))
-        prev_year, prev_month = add_months(year, month, -1)
-        prev2_year, prev2_month = add_months(year, month, -2)
-    except Exception:
-        return
-    wife_month = AYLAR_TR[wife_cutoff.month - 1]
-    payday_month = AYLAR_TR[salary_payday.month - 1]
-    prev_wife_cutoff = date(prev2_year, prev2_month, min(30, calendar.monthrange(prev2_year, prev2_month)[1]))
-    wife_spend_start = prev_wife_cutoff + timedelta(days=1)
-    wife_spend_end = date(prev_year, prev_month, 7)
-    my_spend_start = date(prev_year, prev_month, 8)
-    my_spend_end = wife_cutoff
-    wife_range = format_date_range_tr(wife_spend_start, wife_spend_end)
-    my_range = format_date_range_tr(my_spend_start, my_spend_end)
     salary_month_key, status_text, is_pause = active_spending_status(today_tr())
     if salary_month_key != month_key:
         status_text += f" · Güncel harcama dönemi: <strong>{month_label_tr(salary_month_key)}</strong>"
@@ -253,8 +237,6 @@ def render_payment_cycle_banner(month_key):
     dot_color = "var(--amber)" if is_pause else "var(--accent)"
     st.markdown(
         f'<div class="{card_cls}">'
-        f'<div class="cycle-top"><strong>{salary_payday.day} {payday_month} maaşla ödeme</strong> '
-        f'<span class="cycle-meta">({wife_month} harcamaları · Eş kartı {wife_range} · Senin kartın {my_range})</span></div>'
         f'<div class="cycle-live"><span class="status-dot" style="background:{dot_color}"></span><div>{status_text}</div></div>'
         "</div>",
         unsafe_allow_html=True,
