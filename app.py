@@ -185,6 +185,88 @@ def payment_cycle_dates(month_key):
     salary_payday = date(year, month, 15)
     return wife_cutoff, my_cutoff, salary_payday
 
+def spending_cycle_window(month_key):
+    """Return (cycle_start, cycle_end) for the spending period of `month_key`.
+
+    `cycle_end` is the final day of the statement before rolling into the next
+    month (30th of the preceding month, or last day of February).
+    """
+    year, month = map(int, str(month_key)[:7].split("-"))
+    prev_year, prev_month = add_months(year, month, -1)
+    prev2_year, prev2_month = add_months(year, month, -2)
+    prev_wife_cutoff = date(prev2_year, prev2_month, min(30, calendar.monthrange(prev2_year, prev2_month)[1]))
+    cycle_start = prev_wife_cutoff + timedelta(days=1)
+    cycle_end = date(prev_year, prev_month, min(30, calendar.monthrange(prev_year, prev_month)[1]))
+    return cycle_start, cycle_end
+
+def daily_spending_summary(month_key, net_cash, total_income, today=None):
+    """Compute daily spending allowance based on the statement's last day."""
+    today = today or today_tr()
+    cycle_start, cycle_end = spending_cycle_window(month_key)
+    total_days = (cycle_end - cycle_start).days + 1
+    end_label = f"{cycle_end.day} {AYLAR_TR[cycle_end.month - 1]}"
+
+    if today > cycle_end:
+        return {
+            "display_value": "—",
+            "meta": f"{end_label} son gün geçti",
+            "css_class": "kpi-value",
+            "daily_amount": None,
+            "remaining_days": 0,
+            "total_days": total_days,
+            "cycle_start": cycle_start,
+            "cycle_end": cycle_end,
+            "status": "ended",
+        }
+
+    if today < cycle_start:
+        days_count = total_days
+        day_meta = f"{end_label} son gün · {total_days} günlük dönem"
+        status = "future"
+    else:
+        days_count = (cycle_end - today).days + 1
+        day_meta = f"{end_label} son gün · {days_count} gün kaldı"
+        status = "active"
+
+    if total_income <= 0 and net_cash == 0:
+        return {
+            "display_value": money(0),
+            "meta": f"Gelir bekleniyor · {end_label} son gün",
+            "css_class": "kpi-value",
+            "daily_amount": 0.0,
+            "remaining_days": days_count,
+            "total_days": total_days,
+            "cycle_start": cycle_start,
+            "cycle_end": cycle_end,
+            "status": status,
+        }
+
+    if net_cash < 0:
+        return {
+            "display_value": money(0),
+            "meta": f"Bütçe açığı · {day_meta}",
+            "css_class": "kpi-value kpi-value--neg",
+            "daily_amount": 0.0,
+            "remaining_days": days_count,
+            "total_days": total_days,
+            "cycle_start": cycle_start,
+            "cycle_end": cycle_end,
+            "status": status,
+        }
+
+    daily_amount = net_cash / days_count
+    return {
+        "display_value": money(round(daily_amount)),
+        "meta": day_meta,
+        "css_class": "kpi-value kpi-value--pos" if daily_amount > 0 else "kpi-value",
+        "daily_amount": daily_amount,
+        "remaining_days": days_count,
+        "total_days": total_days,
+        "cycle_start": cycle_start,
+        "cycle_end": cycle_end,
+        "status": status,
+    }
+
 def format_date_range_tr(start_date, end_date):
     """Format a Turkish date range compactly when both dates share a month."""
     if start_date.month == end_date.month:
@@ -1513,11 +1595,14 @@ if page == PAGE_HOME:
         net_meta = "Gelir bekleniyor"
         net_cls = "kpi-value"
 
+    daily_info = daily_spending_summary(selected_month, net_cash, total_income)
+
     st.markdown(
         '<div class="kpi-grid">'
         f'<div class="kpi-card"><div class="kpi-label">Toplam gelir</div><div class="kpi-value">{money(total_income)}</div><div class="kpi-meta">{len(income)} gelir kalemi</div></div>'
         f'<div class="kpi-card"><div class="kpi-label">Planlanan ödemeler</div><div class="kpi-value">{money(total_expenses)}</div><div class="kpi-meta">Kart {money(card_expenses_total)} · Sabit {money(fixed_expenses_total)}</div></div>'
         f'<div class="kpi-card"><div class="kpi-label">Planlanan kalan</div><div class="{net_cls}">{money(net_cash)}</div><div class="kpi-meta">{net_meta}</div></div>'
+        f'<div class="kpi-card"><div class="kpi-label">Günlük harcama tutarı</div><div class="{daily_info["css_class"]}">{daily_info["display_value"]}</div><div class="kpi-meta">{daily_info["meta"]}</div></div>'
         f'<div class="kpi-card"><div class="kpi-label">Kart harcaması</div><div class="kpi-value">{money(statement_spend)}</div><div class="kpi-meta">Ekstre / hızlı kayıt</div></div>'
         '</div>',
         unsafe_allow_html=True,
@@ -2005,10 +2090,12 @@ elif page == PAGE_BUDGET:
                 st.rerun()
             except Exception as exc:
                 st.error(f"Kalem silinemedi: {exc}")
-    ci1, ci2, ci3 = st.columns(3)
+    budget_daily_info = daily_spending_summary(selected_month, net_cash, total_income)
+    ci1, ci2, ci3, ci4 = st.columns(4)
     ci1.metric("Toplam gelir", money(total_income))
     ci2.metric("Planlanan ödeme", money(total_expenses))
     ci3.metric("Kalan planlanan nakit", money(net_cash))
+    ci4.metric("Günlük harcama tutarı", budget_daily_info["display_value"], help=budget_daily_info["meta"])
     st.caption("Bu ekran Genel Bakış'taki aylık tutarlarla aynı kaydı kullanır; ayrı bir Borçlar ve Ödemeler modülü yoktur. Geçmiş ayları seçerek geriye dönük bütçe girebilirsin.")
 
 elif page == "📥 Ekstre İçe Aktar":
