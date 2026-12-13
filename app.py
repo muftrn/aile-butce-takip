@@ -200,24 +200,17 @@ def spending_cycle_window(month_key):
     return cycle_start, cycle_end
 
 def daily_spending_summary(month_key, net_cash, total_income, today=None):
-    """Compute daily spending allowance based on the statement's last day."""
+    """Compute daily spending allowance: visible Planlanan kalan / remaining days
+    until the statement's last day before rolling into the next month.
+    """
     today = today or today_tr()
     cycle_start, cycle_end = spending_cycle_window(month_key)
+    if today > cycle_end:
+        active_month_key, _, _ = active_spending_status(today)
+        cycle_start, cycle_end = spending_cycle_window(active_month_key)
+
     total_days = (cycle_end - cycle_start).days + 1
     end_label = f"{cycle_end.day} {AYLAR_TR[cycle_end.month - 1]}"
-
-    if today > cycle_end:
-        return {
-            "display_value": "—",
-            "meta": f"{end_label} son gün geçti",
-            "css_class": "kpi-value",
-            "daily_amount": None,
-            "remaining_days": 0,
-            "total_days": total_days,
-            "cycle_start": cycle_start,
-            "cycle_end": cycle_end,
-            "status": "ended",
-        }
 
     if today < cycle_start:
         days_count = total_days
@@ -266,37 +259,6 @@ def daily_spending_summary(month_key, net_cash, total_income, today=None):
         "cycle_end": cycle_end,
         "status": status,
     }
-
-def resolve_daily_spending(uid, selected_month, net_cash, total_income, today=None):
-    """Return daily spending summary for `selected_month`, falling back to the
-    live active salary period when `selected_month`'s spending window has ended.
-    """
-    today = today or today_tr()
-    info = daily_spending_summary(selected_month, net_cash, total_income, today=today)
-    if info["status"] != "ended":
-        return info
-
-    active_month_key, _, _ = active_spending_status(today)
-    if active_month_key == selected_month:
-        return info
-
-    try:
-        active_budget = get_budget(uid, active_month_key) or default_budget(active_month_key)
-    except Exception:
-        active_budget = default_budget(active_month_key)
-    active_removed = set(str(x) for x in (active_budget.get("removedExpenses", []) or []))
-    active_income = active_budget.get("income", {}) or {}
-    active_expenses = {
-        str(k): v for k, v in (active_budget.get("expenses", {}) or {}).items()
-        if str(k) not in active_removed
-    }
-    active_total_income = sum(float(v or 0) for v in active_income.values())
-    active_total_expenses = sum(float(v or 0) for v in active_expenses.values())
-    active_net_cash = active_total_income - active_total_expenses
-
-    live_info = daily_spending_summary(active_month_key, active_net_cash, active_total_income, today=today)
-    live_info["meta"] = f"{month_label_tr(active_month_key)} · {live_info['meta']}"
-    return live_info
 
 def format_date_range_tr(start_date, end_date):
     """Format a Turkish date range compactly when both dates share a month."""
@@ -1626,7 +1588,7 @@ if page == PAGE_HOME:
         net_meta = "Gelir bekleniyor"
         net_cls = "kpi-value"
 
-    daily_info = resolve_daily_spending(uid, selected_month, net_cash, total_income)
+    daily_info = daily_spending_summary(selected_month, net_cash, total_income)
 
     st.markdown(
         '<div class="kpi-grid">'
@@ -2121,7 +2083,7 @@ elif page == PAGE_BUDGET:
                 st.rerun()
             except Exception as exc:
                 st.error(f"Kalem silinemedi: {exc}")
-    budget_daily_info = resolve_daily_spending(uid, selected_month, net_cash, total_income)
+    budget_daily_info = daily_spending_summary(selected_month, net_cash, total_income)
     ci1, ci2, ci3, ci4 = st.columns(4)
     ci1.metric("Toplam gelir", money(total_income))
     ci2.metric("Planlanan ödeme", money(total_expenses))
