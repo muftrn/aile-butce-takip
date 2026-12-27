@@ -1,9 +1,10 @@
 [theme]
 base = "light"
-primaryColor = "#0f6b4f"
-backgroundColor = "#fbfcfa"
-secondaryBackgroundColor = "#eef2ee"
-textColor = "#1c2421"
+primaryColor = "#1d4d44"
+backgroundColor = "#eceee6"
+secondaryBackgroundColor = "#fbfaf4"
+textColor = "#26312d"
+borderColor = "#cfd5c9"
 baseRadius = "0.75rem"
 
 [client]

@@ -13,23 +13,34 @@ st.set_page_config(page_title="Aile Bütçe", page_icon="💠", layout="centered
 # Renkler .streamlit/config.toml dosyasındadır; burada yalnızca yerleşim var.
 st.markdown("""
 <style>
-.block-container{max-width:560px;padding:4.75rem 1rem 3rem}
+.block-container{max-width:560px;padding:4.5rem 1rem 3rem}
 .st-key-ay [data-baseweb="select"]>div{font-weight:600;font-size:1.05rem}
-.ozet{padding:.75rem 0 .25rem}
-.ozet .etiket{font-size:.95rem;opacity:.7}
-.ozet .tutar{font-size:clamp(2.4rem,11vw,3.2rem);font-weight:700;line-height:1.15;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.ozet .tutar.eksi{color:#b42318}
-.ozet .kart{margin-top:.5rem;font-size:.95rem}
-.toplam{display:flex;justify-content:space-between;gap:.5rem;padding:.8rem 0;margin-top:.5rem;border-top:1px solid rgba(28,36,33,.14)}
+.ozet{background:#1d4d44;margin-bottom:1rem;color:#f3f8f5;border-radius:1.25rem;padding:1.35rem 1.35rem 1.2rem}
+.ozet .etiket{font-size:.95rem;color:#bfd6cd}
+.ozet .tutar{font-size:clamp(2.5rem,11.5vw,3.3rem);font-weight:700;line-height:1.15;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:#fff}
+.ozet .tutar.eksi{color:#ffc2b0}
+.ozet .kart{margin-top:.9rem;padding:.6rem .8rem;border-radius:.75rem;background:#2b6155;font-size:.95rem}
+.ozet .kart.es{background:#f2c879;color:#3d2c08}
+.cubuk{height:.6rem;border-radius:1rem;background:#8fd0a8;overflow:hidden;margin:1.2rem 0 .7rem}
+.cubuk i{display:block;height:100%;background:#f0a583}
+.toplam{display:flex;justify-content:space-between;gap:.5rem}
 .toplam div{font-size:.85rem}
-.toplam span{opacity:.7}
+.toplam span{color:#bfd6cd}
+.toplam .odeme span{color:#f7bfa5}
+.toplam .kalan span{color:#a5e0bb}
 .toplam b{display:block;font-size:1.05rem;font-variant-numeric:tabular-nums;white-space:nowrap}
-.baslik{display:flex;justify-content:space-between;font-weight:700;font-size:1.05rem;padding-top:.75rem}
-[class*="st-key-liste_"]{gap:.4rem}
-[class*="st-key-liste_"] button{min-height:3rem}
-[class*="st-key-liste_"] button div,[class*="st-key-liste_"] button span{width:100%}
-[class*="st-key-liste_"] button p{display:flex;justify-content:space-between;gap:1rem;width:100%;text-align:left}
-[class*="st-key-liste_"] button strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+.st-key-kutu_expenses,.st-key-kutu_income{border-radius:1.25rem;padding:1rem .6rem .6rem;gap:.5rem}
+.st-key-kutu_expenses{background:#f8ebe2}
+.st-key-kutu_income{background:#dfeee3}
+.baslik{display:flex;justify-content:space-between;font-weight:700;font-size:1.1rem;padding:0 .75rem 1rem}
+.baslik.expenses span:last-child{color:#9a4520}
+.baslik.income span:last-child{color:#1f6b41}
+[class*="st-key-liste_"]{gap:.3rem}
+[class*="st-key-liste_"] button{min-height:3.1rem;border:0;background:#fffdfa}
+[class*="st-key-liste_"] button:hover{background:#fff;box-shadow:0 0 0 2px rgba(29,77,68,.35)}
+[class*="st-key-liste_"] button>div,[class*="st-key-liste_"] button>div>span,[class*="st-key-liste_"] button [data-testid="stMarkdownContainer"]{width:100%}
+[class*="st-key-liste_"] button p{display:flex;align-items:center;gap:.7rem;width:100%;text-align:left}
+[class*="st-key-liste_"] button strong{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
 </style>
 """, unsafe_allow_html=True)
 
@@ -38,6 +49,14 @@ UID = "public-family-budget"  # Mevcut kayıtlar bu kimlikle saklanıyor; deği�
 MONTHS = [f"{y}-{m:02d}" for y in range(2026, 2031) for m in range(1, 13) if (y, m) >= (2026, 10)]
 INCOME_ORDER = ["Sizin Maaş", "Eş Maaş", "Sizin Ek Ders", "Eş Ek Ders"]
 EXPENSE_ORDER = ["Akbank Kredi Kartı F", "Akbank A", "Ziraat A", "İşbank F", "Eminevim", "Colendi"]
+ICONS = {
+    "Akbank Kredi Kartı F": ":blue[:material/credit_card:]", "Akbank A": ":violet[:material/credit_card:]",
+    "Ziraat A": ":violet[:material/credit_card:]", "İşbank F": ":blue[:material/credit_card:]",
+    "Eminevim": ":orange[:material/home:]", "Colendi": ":orange[:material/account_balance:]",
+    "Sizin Maaş": ":green[:material/payments:]", "Eş Maaş": ":green[:material/payments:]",
+    "Sizin Ek Ders": ":green[:material/school:]", "Eş Ek Ders": ":green[:material/school:]",
+}
+DEFAULT_ICONS = {"expenses": ":gray[:material/receipt_long:]", "income": ":green[:material/add_card:]"}
 EK_DERS_HOURS = {"Sizin Ek Ders": ("myHours", 76.0), "Eş Ek Ders": ("spouseHours", 0.0)}
 LEGACY_EXPENSE_NAMES = {
     "Sizin Akbank": "Akbank Kredi Kartı F", "Eş Akbank": "Akbank A",
@@ -180,9 +199,9 @@ def active_spending_status(today):
     use_wife_card = today.day <= 7 or after_wife_cutoff
     if use_wife_card:
         cutoff_month = add_months(today.year, today.month, 1)[1] if after_wife_cutoff else today.month
-        text = f"💳 <b>Eşinin kartını kullan</b> · 7 {AYLAR_TR[cutoff_month - 1]} kesimine kadar"
+        text = f"💳 <b>Eşinin kartını kullan</b><br>7 {AYLAR_TR[cutoff_month - 1]} kesimine kadar"
     else:
-        text = f"💳 <b>Kendi kartını kullan</b> · {wife_cutoff} {AYLAR_TR[today.month - 1]} gününe kadar"
+        text = f"💳 <b>Kendi kartını kullan</b><br>{wife_cutoff} {AYLAR_TR[today.month - 1]} gününe kadar"
     return f"{year}-{month:02d}", text, use_wife_card
 
 
@@ -663,18 +682,20 @@ def month_picker():
 
 # ---------- Sayfa ----------
 def item_list(month_key, kind, title, items, order, meta, closed):
-    st.markdown(f'<div class="baslik"><span>{title}</span><span>{money(sum(items.values()))}</span></div>',
-                unsafe_allow_html=True)
     rank = {name: i for i, name in enumerate(order)}
-    with st.container(key=f"liste_{kind}"):
-        for name in sorted(items, key=lambda n: (rank.get(n, len(rank)), n)):
-            safe_name = re.sub(r"([\\`*_\[\]$:~<>#])", r"\\\1", name)
-            if st.button(f"{safe_name} **{money(items[name])}**", key=f"{kind}_{name}",
-                         width="stretch", disabled=closed):
-                edit_item(month_key, kind, name, items[name], meta)
-    if st.button("＋ Gelir ekle" if kind == "income" else "＋ Ödeme ekle", key=f"ekle_{kind}",
-                 type="tertiary", disabled=closed):
-        edit_item(month_key, kind)
+    with st.container(key=f"kutu_{kind}"):
+        st.markdown(f'<div class="baslik {kind}"><span>{title}</span><span>{money(sum(items.values()))}</span></div>',
+                    unsafe_allow_html=True)
+        with st.container(key=f"liste_{kind}"):
+            for name in sorted(items, key=lambda n: (rank.get(n, len(rank)), n)):
+                safe_name = re.sub(r"([\\`*_\[\]$:~<>#])", r"\\\1", name)
+                icon = ICONS.get(name, DEFAULT_ICONS[kind])
+                if st.button(f"{icon} {safe_name} **{money(items[name])}**", key=f"{kind}_{name}",
+                             width="stretch", disabled=closed):
+                    edit_item(month_key, kind, name, items[name], meta)
+        if st.button("＋ Gelir ekle" if kind == "income" else "＋ Ödeme ekle", key=f"ekle_{kind}",
+                     type="tertiary", width="stretch", disabled=closed):
+            edit_item(month_key, kind)
 
 
 def main():
@@ -699,17 +720,20 @@ def main():
     total_income, total_expenses = sum(income.values()), sum(expenses.values())
     left = total_income - total_expenses
     daily = daily_spending_summary(month_key, left, total_income)
-    active_month, card_text, _ = active_spending_status(today_tr())
+    active_month, card_text, use_wife_card = active_spending_status(today_tr())
 
     minus = " eksi" if left < 0 else ""
+    card_class = "kart es" if use_wife_card else "kart"
+    paid_share = min(100, round(total_expenses / total_income * 100)) if total_income else (100 if total_expenses else 0)
     st.markdown(
         '<div class="ozet"><div class="etiket">Günlük harcayabileceğin</div>'
         f'<div class="tutar{minus}">{daily["display_value"]}</div>'
         f'<div class="etiket">{html.escape(daily["meta"])}</div>'
-        f'<div class="kart">{card_text}</div></div>'
+        f'<div class="{card_class}">{card_text}</div>'
+        f'<div class="cubuk"><i style="width:{paid_share}%"></i></div>'
         f'<div class="toplam"><div><span>Gelir</span><b>{money(total_income)}</b></div>'
-        f'<div><span>Ödeme</span><b>{money(total_expenses)}</b></div>'
-        f'<div><span>Kalan</span><b>{money(left)}</b></div></div>',
+        f'<div class="odeme"><span>Ödeme</span><b>{money(total_expenses)}</b></div>'
+        f'<div class="kalan"><span>Kalan</span><b>{money(left)}</b></div></div></div>',
         unsafe_allow_html=True,
     )
     if active_month != month_key and active_month in MONTHS:
