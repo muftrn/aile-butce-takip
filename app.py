@@ -13,7 +13,7 @@ st.set_page_config(page_title="Aile Bütçe", page_icon="💠", layout="centered
 # Renkler .streamlit/config.toml dosyasındadır; burada yalnızca yerleşim var.
 st.markdown("""
 <style>
-.block-container{max-width:560px;padding:2.5rem 1rem 3rem}
+.block-container{max-width:560px;padding:4.75rem 1rem 3rem}
 .st-key-ay [data-baseweb="select"]>div{font-weight:600;font-size:1.05rem}
 .ozet{padding:.75rem 0 .25rem}
 .ozet .etiket{font-size:.95rem;opacity:.7}
