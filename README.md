@@ -1,14 +1,16 @@
-# Aile Bütçe Takip v12 — Ana sayfa sadeleştirme
+# Aile Bütçe
 
-## Değişiklikler
-- Ekstre İçe Aktar, Kartlar ve Ekstreler, Ay Karşılaştırma sayfaları ana sayfadaki modül kartlarından ve geçerli sayfa listesinden çıkarıldı.
-- Ayı kapat / yeniden aç kontrolü Genel Bakış ana sayfasına taşındı.
-- Kategori özeti ayrı ekstre ekranından kaldırıldı; Harcama Analizi modülü korunuyor.
-- Mevcut Firestore kayıtları silinmez; geçmiş işlemler Harcama Analizi ve Veri Yönetimi üzerinden kullanılabilir.
+Tek sayfalık aylık aile bütçesi. Uygulama: https://butceai.streamlit.app
 
-## Kurulum
-1. GitHub deposundaki `app.py` dosyasını bu dosyayla değiştirin ve commit edin.
-2. Firebase kurallarınız zaten v11 sürümündeki güvenli `ownerUid` kurallarıysa tekrar değiştirmek gerekmez. Değilse `firestore.rules` dosyasını Firebase Console → Firestore Database → Rules bölümünde yayımlayın.
-3. Streamlit dağıtımı tamamlandıktan sonra sayfayı yenileyin.
+## Kullanım
+- **En üstte** o dönem günde ne kadar harcayabileceğin ve hangi kartı kullanman gerektiği yazar.
+- **Bir tutarı değiştirmek** için listede o satıra dokun, yeni tutarı yaz, kaydet. Silmek de aynı penceredendir.
+- **Yeni kalem** için listenin altındaki "Ödeme ekle" veya "Gelir ekle"ye dokun.
+- **Ek ders** satırında tutar, saat × saat ücreti olarak hesaplatılabilir.
+- **Ay değiştirmek** için üstteki okları veya ay listesini kullan.
+- Ay notu ve ay kapatma sayfanın en altındadır.
 
-Python sözdizimi kontrol edildi; canlı Firebase ortamında uçtan uca test edilmedi.
+## Teknik
+- `app.py`: uygulamanın tamamı. Renkler `.streamlit/config.toml` dosyasındadır.
+- Veriler Firestore'dadır (`monthly_budgets`, `app_meta`). Eski `transactions`, `cards`, `statements` kayıtları silinmemiştir.
+- Streamlit Secrets içinde `[firebase]` bölümünde `project_id` gerekir.
