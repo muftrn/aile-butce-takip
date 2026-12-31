@@ -418,6 +418,8 @@ def save_budget(uid, month_key, data):
         payload["ekDersMeta"] = data["ekDersMeta"]
     if "incomeMode" in data:
         payload["incomeMode"] = data["incomeMode"]
+    if "grossIncome" in data:
+        payload["grossIncome"] = data["grossIncome"]
     doc_id = budget_id(uid, month_key)
     # Upsert the deterministic monthly document. A first-time save must CREATE it;
     # PATCH against a missing document can fail or leave default values in use.
@@ -568,18 +570,41 @@ def save_salary_settings(change):
         create_document("app_meta", settings, doc_id=doc_id)
 
 
+def load_gross_income():
+    """Brüt yazılan gelirler: {"2027-02": {"Sınav görevi": {"kisi": "ben", "brut": 7100.0}}}"""
+    rows = {}
+    for row in list_documents("monthly_budgets", UID):
+        month = str(row.get("month", ""))
+        if month not in rows or row["id"] == budget_id(UID, month):
+            rows[month] = row
+    return {month: {name: item for name, item in (row.get("grossIncome") or {}).items()
+                    if name in (row.get("income") or {})} for month, row in rows.items()}
+
+
 def calculate_income(month_key, settings):
     """O ay hesaba yatacak tutarlar; hesaplayıcının kapsamadığı aylarda boş."""
     ayar = {key: settings[key] for key in maas.VARSAYILAN_AYAR if settings.get(key) is not None}
+    gross = load_gross_income()
     results = {}
-    for name, (kisi, alan) in AUTO_INCOME.items():
-        month = maas.hesapla(kisi, ayar, (settings.get("saat") or {}).get(kisi)).get(month_key)
-        if month:
-            results[name] = {**month, "kisi": kisi, "alan": alan, "tutar": month[alan]}
+    for kisi in maas.KISILER:
+        brutler = {month: [float(item["brut"]) for _, item in sorted(items.items()) if item["kisi"] == kisi]
+                   for month, items in gross.items()}
+        month = maas.hesapla(kisi, ayar, (settings.get("saat") or {}).get(kisi), brutler).get(month_key)
+        if not month:
+            continue
+        for name, (owner, alan) in AUTO_INCOME.items():
+            if owner == kisi:
+                results[name] = {**month, "kisi": kisi, "alan": alan, "tutar": month[alan]}
+        names = [name for name, item in sorted(gross.get(month_key, {}).items()) if item["kisi"] == kisi]
+        for name, net in zip(names, month["brutler"]):
+            results[name] = {"kisi": kisi, "alan": "brut", "tutar": net,
+                             "brut": float(gross[month_key][name]["brut"])}
     return results
 
 
 def is_auto_income(budget, name):
+    if name in (budget.get("grossIncome") or {}):
+        return True
     mode = (budget.get("incomeMode") or {}).get(name)
     if mode:
         return mode == "auto"
@@ -591,6 +616,18 @@ def set_auto_income(name, amount):
         budget["income"][name] = float(amount)
         budget["incomeMode"] = {**(budget.get("incomeMode") or {}), name: "auto"}
     return change
+
+
+def set_gross_income(name, kisi, brut):
+    def change(budget):
+        budget["income"][name] = float(brut)  # Ekranda ve ay kapanınca netiyle değişir.
+        budget["grossIncome"] = {**(budget.get("grossIncome") or {}), name: {"kisi": kisi, "brut": float(brut)}}
+    return change
+
+
+def drop_gross(budget, name):
+    if name in (budget.get("grossIncome") or {}):
+        budget["grossIncome"] = {k: v for k, v in budget["grossIncome"].items() if k != name}
 
 
 # ---------- Bütçe işlemleri ----------
@@ -620,7 +657,9 @@ def set_item(kind, name, amount):
         budget[kind][name] = float(amount)
         if kind == "expenses":
             budget["removedExpenses"] = [x for x in budget["removedExpenses"] if x != name]
-        elif name in AUTO_INCOME:
+        else:
+            drop_gross(budget, name)
+        if kind == "income" and name in AUTO_INCOME:
             budget["incomeMode"] = {**(budget.get("incomeMode") or {}), name: "elle"}
     return change
 
@@ -628,6 +667,8 @@ def set_item(kind, name, amount):
 def remove_item(kind, name):
     def change(budget):
         budget[kind].pop(name, None)
+        if kind == "income":
+            drop_gross(budget, name)
         if kind == "expenses":
             budget["removedExpenses"] = sorted({*budget["removedExpenses"], name})
     return change
@@ -666,15 +707,27 @@ def finish(message):
 
 
 # ---------- Pencereler ----------
-def edit_item(month_key, kind, name=None, amount=0.0, meta=None):
+TAX_CHOICES = {
+    None: "Elime geçen tutar",
+    "ben": "Brüt, benim · vergisini düş",
+    "es": "Brüt, eşimin · vergisini düş",
+}
+
+
+def edit_item(month_key, kind, name=None, amount=0.0, meta=None, gross=None):
     is_income = kind == "income"
+    can_tax = is_income and month_key.startswith("2027")  # maas.py bu yılı hesaplıyor
 
     @st.dialog(name or ("Gelir ekle" if is_income else "Ödeme ekle"))
     def window():
         with st.form("kalem", border=False):
-            new_name = name or st.text_input("Adı", placeholder="Örn. sınav görevi" if is_income else "Örn. yeni taksit")
+            new_name = name or st.text_input("Adı", placeholder="Örn. Sınav görevi" if is_income else "Örn. yeni taksit")
             shown = "" if name is None else f"{float(amount):.2f}".replace(".", ",").removesuffix(",00")
             text = st.text_input("Tutar (TL)", value=shown, placeholder="Örn. 54.000")
+            owner = None
+            if can_tax:
+                owner = st.radio("Bu tutar", list(TAX_CHOICES), format_func=TAX_CHOICES.get,
+                                 index=list(TAX_CHOICES).index((gross or {}).get("kisi")))
             hours = None
             if name in EK_DERS_HOURS:
                 hours_key, default_hours = EK_DERS_HOURS[name]
@@ -703,7 +756,7 @@ def edit_item(month_key, kind, name=None, amount=0.0, meta=None):
                 message = f"{new_name} silindi."
             else:
                 value = round(hours * rate, 2) if by_hours else parse_amount(text)
-                change = set_item(kind, new_name, value)
+                change = set_gross_income(new_name, owner, value) if owner else set_item(kind, new_name, value)
                 message = f"{new_name}: {money(value)} kaydedildi."
 
             def change_this_month(budget):
@@ -717,6 +770,9 @@ def edit_item(month_key, kind, name=None, amount=0.0, meta=None):
                 if future:
                     apply_to_future_months(month_key, change)
                     message += " Sonraki aylara da uygulandı."
+                if owner and not delete:
+                    net = calculate_income(month_key, load_salary_settings())[new_name]["tutar"]
+                    message = f"{new_name}: {money(value)} brüt, eline {money(net)} geçecek."
         except Exception as exc:
             st.error(str(exc))
             return
@@ -764,7 +820,7 @@ def edit_auto_income(month_key, name, amount, info):
             if ek_ders:
                 hours = st.number_input(f"{with_suffix(int(info['ders_ayi'][5:]), 'de')} kaç saat derse girildi?", min_value=0.0, max_value=300.0, step=1.0,
                                         format="%g", value=float(info["saat"]))
-                st.caption(f"{work_month} ek dersi, {pay_month} parasına eklenir. Vergisini uygulama düşer.")
+                st.caption(f"{work_month} ek dersi, {pay_month} parasına eklenir. Kurs saatlerini de buraya kat. Vergisini uygulama düşer.")
                 save = st.form_submit_button("Kaydet", type="primary", width="stretch")
             else:
                 st.markdown(f"Hesaba yatacak maaş: **{money(info['tutar'])}**")
@@ -827,7 +883,12 @@ def close_month(month_key):
     # Hesaplanan gelirleri sabitle: kapalı ay sonraki zam ve saat girişlerinden etkilenmesin.
     calculated = calculate_income(month_key, load_salary_settings())
     budget = load_budget(month_key)
-    changes = [set_auto_income(name, info["tutar"]) for name, info in calculated.items()
+    def freeze(name, amount):
+        if name in AUTO_INCOME:
+            return set_auto_income(name, amount)
+        return lambda b: b["income"].update({name: amount})
+
+    changes = [freeze(name, info["tutar"]) for name, info in calculated.items()
                if name in budget["income"] and is_auto_income(budget, name)]
     if changes:
         change_budget(month_key, lambda b: [change(b) for change in changes])
@@ -881,11 +942,15 @@ def item_list(month_key, kind, title, items, order, meta, closed, calculated=Non
                     shown = f"{work_month} ek dersin" if info["kisi"] == "ben" else f"Eşinin {work_month} ek dersi"
                 safe_name = re.sub(r"([\\`*_\[\]$:~<>#])", r"\\\1", shown)
                 icon = ICONS.get(name, DEFAULT_ICONS[kind])
+                if info and info["alan"] == "brut":
+                    safe_name += " :gray[(vergisi düştü)]"
                 if name in by_hand:
                     safe_name += " :gray[✎]"
                 if st.button(f"{icon} {safe_name} **{money(round(items[name]))}**", key=f"{kind}_{name}",
                              width="stretch", disabled=closed):
-                    if info:
+                    if info and info["alan"] == "brut":
+                        edit_item(month_key, kind, name, info["brut"], meta, gross=info)
+                    elif info:
                         edit_auto_income(month_key, name, items[name], info)
                     else:
                         edit_item(month_key, kind, name, items[name], meta)

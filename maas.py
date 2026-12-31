@@ -51,13 +51,17 @@ def _netler(odemeler, birikmis, dilimler, gv_istisna, dv_istisna):
     return netler, birikmis
 
 
-def hesapla(kisi, ayar=None, saatler=None):
-    """{"2027-02": {"maas", "ek_ders", "ders_ayi", "saat", "ucret"}, ...}
+def hesapla(kisi, ayar=None, saatler=None, brutler=None):
+    """{"2027-02": {"maas", "ek_ders", "ders_ayi", "saat", "ucret", "brutler"}, ...}
+
+    brutler: {"2027-02": [7100, ...]} o ay yatan, vergisi kesilmemiş diğer gelirler (sınav görevi gibi);
+    sonuçta aynı sırayla netleri döner. Vergide ayın en son ödemesi sayılırlar.
 
     Ek ders, yapıldığı aydan sonraki ayın geliridir.
     """
     k = KISILER[kisi]
     ayar = {**VARSAYILAN_AYAR, **(ayar or {})}
+    ek_gelir = {ay: [_ek_ders(1, brut) for brut in liste] for ay, liste in (brutler or {}).items()}
     saat = {**VARSAYILAN_SAAT[kisi], **(saatler or {})}
     zam1 = 1 + float(ayar["ocak"]) / 100
     zam2 = zam1 * (1 + float(ayar["temmuz"]) / 100)
@@ -69,7 +73,8 @@ def hesapla(kisi, ayar=None, saatler=None):
     # Aralık 2026: aralık ek dersi yıl sonunda yatar, Ocak bütçesinin geliridir.
     asgari = ASGARI_2026 * .85
     aralik, _ = _netler(
-        [_ek_ders(saat["2026-11"], SAAT_UCRETI), maas(1), _ek_ders(saat["2026-12"], SAAT_UCRETI)],
+        [_ek_ders(saat["2026-11"], SAAT_UCRETI), maas(1), _ek_ders(saat["2026-12"], SAAT_UCRETI),
+         *ek_gelir.get("2027-01", [])],
         k["birikmis"], DILIM_2026,
         _vergi(12 * asgari, DILIM_2026) - _vergi(11 * asgari, DILIM_2026), ASGARI_2026 * DAMGA)
     sonuc, birikmis, asgari = {}, 0.0, ASGARI_2027 * .85
@@ -82,10 +87,16 @@ def hesapla(kisi, ayar=None, saatler=None):
         if ay in (1, 7):  # 14 günlük zam farkı
             eski = maas(1) if ay == 1 else maas(zam1, uzman)
             odemeler.append(tuple((y - e) * 14 / 30 for y, e in zip(bu_maas, eski)))
+        sabit = len(odemeler)
+        if ay > 1:
+            odemeler += ek_gelir.get(f"2027-{ay:02d}", [])
         netler, birikmis = _netler(
             odemeler, birikmis, DILIM_2027,
             _vergi(ay * asgari, DILIM_2027) - _vergi((ay - 1) * asgari, DILIM_2027), ASGARI_2027 * DAMGA)
+        ek_net = aralik[3:] if ay == 1 else netler[sabit:]
+        netler = netler[:sabit]
         ek_ders = aralik[2] if ay == 1 else netler.pop(0)
         sonuc[f"2027-{ay:02d}"] = {"maas": round(sum(netler), 2), "ek_ders": round(ek_ders, 2),
-                                   "ders_ayi": ders_ayi, "saat": saat[ders_ayi], "ucret": ucret}
+                                   "ders_ayi": ders_ayi, "saat": saat[ders_ayi], "ucret": ucret,
+                                   "brutler": [round(net, 2) for net in ek_net]}
     return sonuc
