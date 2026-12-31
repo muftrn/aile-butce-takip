@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 import requests
 import streamlit as st
 
+import maas
+
 st.set_page_config(page_title="Aile Bütçe", page_icon="💠", layout="centered")
 
 # Renkler .streamlit/config.toml dosyasındadır; burada yalnızca yerleşim var.
@@ -58,6 +60,15 @@ ICONS = {
 }
 DEFAULT_ICONS = {"expenses": ":gray[:material/receipt_long:]", "income": ":green[:material/add_card:]"}
 EK_DERS_HOURS = {"Sizin Ek Ders": ("myHours", 76.0), "Eş Ek Ders": ("spouseHours", 0.0)}
+# Uygulamanın hesapladığı gelirler: kalem -> (kişi, hesaptaki alan)
+AUTO_INCOME = {
+    "Sizin Maaş": ("ben", "maas"), "Eş Maaş": ("es", "maas"),
+    "Sizin Ek Ders": ("ben", "ek_ders"), "Eş Ek Ders": ("es", "ek_ders"),
+}
+# Eski başlangıç tutarları: kayıtta bunlar duruyorsa elle girilmemiş demektir.
+OLD_DEFAULT_INCOME = {
+    "Sizin Maaş": {73800, 74596}, "Eş Maaş": {73200}, "Sizin Ek Ders": {19800, 16722.28}, "Eş Ek Ders": {20800},
+}
 LEGACY_EXPENSE_NAMES = {
     "Sizin Akbank": "Akbank Kredi Kartı F", "Eş Akbank": "Akbank A",
     "İş Bankası": "İşbank F", "Ziraat": "Ziraat A",
@@ -386,6 +397,8 @@ def save_budget(uid, month_key, data):
         payload["debtMeta"] = data["debtMeta"]
     if "ekDersMeta" in data:
         payload["ekDersMeta"] = data["ekDersMeta"]
+    if "incomeMode" in data:
+        payload["incomeMode"] = data["incomeMode"]
     doc_id = budget_id(uid, month_key)
     # Upsert the deterministic monthly document. A first-time save must CREATE it;
     # PATCH against a missing document can fail or leave default values in use.
@@ -555,6 +568,53 @@ def default_budget(month_key):
     }
 
 
+# ---------- Maaş ve ek ders ----------
+def load_salary_settings():
+    """Zam oranları ve girilen ders saatleri: {"ocak", "temmuz", "uzman", "saat": {"ben": {"2027-01": 76}}}"""
+    return get_document("app_meta", f"{UID}_salary") or {}
+
+
+def save_salary_settings(change):
+    clear_firestore_caches()
+    doc_id = f"{UID}_salary"
+    existing = get_document("app_meta", doc_id)
+    settings = {**maas.VARSAYILAN_AYAR, **(existing or {})}
+    settings["saat"] = {kisi: dict((settings.get("saat") or {}).get(kisi) or {}) for kisi in maas.KISILER}
+    change(settings)
+    settings.pop("id", None)
+    settings.update(ownerUid=UID, key="salary",
+                    updatedAt=datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(timespec="seconds"))
+    if existing:
+        write_document("app_meta", doc_id, settings)
+    else:
+        create_document("app_meta", settings, doc_id=doc_id)
+
+
+def calculate_income(month_key, settings):
+    """O ay hesaba yatacak tutarlar; hesaplayıcının kapsamadığı aylarda boş."""
+    ayar = {key: settings[key] for key in maas.VARSAYILAN_AYAR if settings.get(key) is not None}
+    results = {}
+    for name, (kisi, alan) in AUTO_INCOME.items():
+        month = maas.hesapla(kisi, ayar, (settings.get("saat") or {}).get(kisi)).get(month_key)
+        if month:
+            results[name] = {**month, "kisi": kisi, "alan": alan, "tutar": month[alan]}
+    return results
+
+
+def is_auto_income(budget, name):
+    mode = (budget.get("incomeMode") or {}).get(name)
+    if mode:
+        return mode == "auto"
+    return float(budget["income"].get(name) or 0) in OLD_DEFAULT_INCOME[name]
+
+
+def set_auto_income(name, amount):
+    def change(budget):
+        budget["income"][name] = float(amount)
+        budget["incomeMode"] = {**(budget.get("incomeMode") or {}), name: "auto"}
+    return change
+
+
 # ---------- Bütçe işlemleri ----------
 def load_budget(month_key):
     """Ayın bütçesini oku; eski kart adlarını ve silinmiş kalemleri düzelt."""
@@ -582,6 +642,8 @@ def set_item(kind, name, amount):
         budget[kind][name] = float(amount)
         if kind == "expenses":
             budget["removedExpenses"] = [x for x in budget["removedExpenses"] if x != name]
+        elif name in AUTO_INCOME:
+            budget["incomeMode"] = {**(budget.get("incomeMode") or {}), name: "elle"}
     return change
 
 
@@ -709,7 +771,86 @@ def edit_cutoffs(cutoffs):
     finish("Kesim tarihleri kaydedildi.")
 
 
+def edit_auto_income(month_key, name, amount, info):
+    """Maaş ve ek ders penceresi: saat gir ya da hesaplanan tutarı kullan."""
+    ek_ders = info["alan"] == "ek_ders"
+    pay_month = AYLAR_TR[int(month_key[5:]) - 1]
+    work_month = AYLAR_TR[int(info["ders_ayi"][5:]) - 1]
+
+    @st.dialog(f"{name} · {work_month if ek_ders else pay_month}")
+    def window():
+        future = False
+        with st.form("hesapli", border=False):
+            if ek_ders:
+                hours = st.number_input(f"{work_month} ayında kaç saat?", min_value=0.0, max_value=300.0, step=1.0,
+                                        format="%g", value=float(info["saat"]))
+                st.caption(f"{pay_month} bütçesine yazılır. Saat ücreti {money(round(info['ucret'], 2))} (brüt); vergisi düşülür.")
+                save = st.form_submit_button("Kaydet", type="primary", width="stretch")
+            else:
+                st.markdown(f"Hesaplanan net maaş: **{money(info['tutar'])}**")
+                st.caption("Zam oranı, vergi dilimi ve ek ders saatlerine göre kendiliğinden değişir.")
+                future = st.checkbox("Sonraki aylarda da hesaplananı kullan")
+                save = st.form_submit_button("Hesaplananı kullan", type="primary", width="stretch")
+        with st.expander("Tutarı elle yaz", expanded=False):
+            with st.form("elle", border=False):
+                text = st.text_input("Hesaba yatan tutar (TL)", value=f"{float(amount):.2f}".replace(".", ",").removesuffix(",00"))
+                by_hand = st.form_submit_button("Bu tutarı kaydet", width="stretch")
+        delete = st.button("Bu kalemi sil", type="tertiary", width="stretch")
+        if not (save or by_hand or delete):
+            return
+        try:
+            with st.spinner("Kaydediliyor…"):
+                if delete:
+                    change_budget(month_key, remove_item("income", name))
+                    message = f"{name} silindi."
+                elif by_hand:
+                    value = parse_amount(text)
+                    change_budget(month_key, set_item("income", name, value))
+                    message = f"{name}: {money(value)} elle kaydedildi."
+                else:
+                    if ek_ders:
+                        save_salary_settings(lambda s: s["saat"][info["kisi"]].update({info["ders_ayi"]: float(hours)}))
+                    value = calculate_income(month_key, load_salary_settings())[name]["tutar"]
+                    change_budget(month_key, set_auto_income(name, value))
+                    if future:
+                        apply_to_future_months(month_key, set_auto_income(name, value))
+                    message = f"{name}: {money(value)} hesaplandı."
+        except Exception as exc:
+            st.error(str(exc))
+            return
+        finish(message)
+
+    window()
+
+
+def salary_settings_form(settings):
+    current = {**maas.VARSAYILAN_AYAR, **settings}
+    with st.expander("Zam oranları"):
+        with st.form("zam", border=False):
+            january = st.number_input("Ocak 2027 zammı (%)", min_value=0.0, max_value=200.0, step=0.5, format="%.2f",
+                                      value=float(current["ocak"]))
+            july = st.number_input("Temmuz 2027 zammı (%)", min_value=0.0, max_value=200.0, step=0.5, format="%.2f",
+                                   value=float(current["temmuz"]), help="Belli olunca yaz.")
+            expert = st.checkbox("Uzman öğretmen farkım var (Mart 2027'den itibaren)", value=bool(current["uzman"]))
+            save = st.form_submit_button("Kaydet", type="primary", width="stretch")
+        if not save:
+            return
+        try:
+            save_salary_settings(lambda s: s.update(ocak=january, temmuz=july, uzman=expert))
+        except Exception as exc:
+            st.error(f"Kaydedilemedi: {exc}")
+            return
+        finish("Zam oranları kaydedildi; maaş ve ek dersler yeniden hesaplandı.")
+
+
 def close_month(month_key):
+    # Hesaplanan gelirleri sabitle: kapalı ay sonraki zam ve saat girişlerinden etkilenmesin.
+    calculated = calculate_income(month_key, load_salary_settings())
+    budget = load_budget(month_key)
+    changes = [set_auto_income(name, info["tutar"]) for name, info in calculated.items()
+               if name in budget["income"] and is_auto_income(budget, name)]
+    if changes:
+        change_budget(month_key, lambda b: [change(b) for change in changes])
     set_month_closure(UID, month_key, True)
     position = MONTHS.index(month_key) + 1
     if position < len(MONTHS):
@@ -757,7 +898,7 @@ def month_picker():
 
 
 # ---------- Sayfa ----------
-def item_list(month_key, kind, title, items, order, meta, closed):
+def item_list(month_key, kind, title, items, order, meta, closed, calculated=None, by_hand=()):
     rank = {name: i for i, name in enumerate(order)}
     with st.container(key=f"kutu_{kind}"):
         st.markdown(f'<div class="baslik {kind}"><span>{title}</span><span>{money(sum(items.values()))}</span></div>',
@@ -766,9 +907,17 @@ def item_list(month_key, kind, title, items, order, meta, closed):
             for name in sorted(items, key=lambda n: (rank.get(n, len(rank)), n)):
                 safe_name = re.sub(r"([\\`*_\[\]$:~<>#])", r"\\\1", name)
                 icon = ICONS.get(name, DEFAULT_ICONS[kind])
+                info = (calculated or {}).get(name)
+                if info and info["alan"] == "ek_ders":
+                    safe_name += f" · {AYLAR_TR[int(info['ders_ayi'][5:]) - 1]}"
+                if name in by_hand:
+                    safe_name += " :gray[(elle)]"
                 if st.button(f"{icon} {safe_name} **{money(items[name])}**", key=f"{kind}_{name}",
                              width="stretch", disabled=closed):
-                    edit_item(month_key, kind, name, items[name], meta)
+                    if info:
+                        edit_auto_income(month_key, name, items[name], info)
+                    else:
+                        edit_item(month_key, kind, name, items[name], meta)
         if st.button("＋ Gelir ekle" if kind == "income" else "＋ Ödeme ekle", key=f"ekle_{kind}",
                      type="tertiary", width="stretch", disabled=closed):
             edit_item(month_key, kind)
@@ -786,6 +935,7 @@ def main():
         budget = load_budget(month_key)
         closed = bool(get_month_closure(UID, month_key).get("closed"))
         cutoffs = load_cutoffs()
+        salary_settings = load_salary_settings()
     except Exception as exc:
         st.error("Kayıtlara şu an ulaşılamıyor. İnternetini kontrol edip sayfayı yenile.")
         with st.expander("Teknik ayrıntı"):
@@ -793,6 +943,10 @@ def main():
         st.stop()
 
     income = {k: float(v or 0) for k, v in budget["income"].items()}
+    calculated = calculate_income(month_key, salary_settings)
+    by_hand = [name for name in calculated if name in income and not closed and not is_auto_income(budget, name)]
+    if not closed:
+        income.update({name: info["tutar"] for name, info in calculated.items() if name in income and name not in by_hand})
     expenses = {k: float(v or 0) for k, v in budget["expenses"].items()}
     total_income, total_expenses = sum(income.values()), sum(expenses.values())
     left = total_income - total_expenses
@@ -823,8 +977,9 @@ def main():
 
     meta = budget.get("ekDersMeta")
     item_list(month_key, "expenses", "Ödemeler", expenses, EXPENSE_ORDER, meta, closed)
-    item_list(month_key, "income", "Gelirler", income, INCOME_ORDER, meta, closed)
+    item_list(month_key, "income", "Gelirler", income, INCOME_ORDER, meta, closed, calculated, by_hand)
 
+    salary_settings_form(salary_settings)
     with st.expander("Ay notu ve ay kapatma"):
         with st.form(f"not_{month_key}", border=False):
             notes = st.text_area("Ay notu", value=budget.get("notes", ""), disabled=closed)
