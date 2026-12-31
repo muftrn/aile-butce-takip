@@ -7,6 +7,7 @@ Tek sayfalık aylık aile bütçesi. Uygulama: https://butceai.streamlit.app
 - **Bir tutarı değiştirmek** için listede o satıra dokun, yeni tutarı yaz, kaydet. Silmek de aynı penceredendir.
 - **Yeni kalem** için listenin altındaki "Ödeme ekle" veya "Gelir ekle"ye dokun.
 - **Ek ders** satırında tutar, saat × saat ücreti olarak hesaplatılabilir.
+- **Kart kesimi** o ay farklı bir güne denk gelirse "Kesim tarihlerini değiştir"e dokun. Girilmeyen aylarda eşinin kartı 30, kendi kartın 7 sayılır.
 - **Ay değiştirmek** için üstteki okları veya ay listesini kullan.
 - Ay notu ve ay kapatma sayfanın en altındadır.
 

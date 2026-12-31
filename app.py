@@ -72,6 +72,7 @@ FS_ROOT = f"https://firestore.googleapis.com/v1/{FS_DOC_ROOT}"
 
 
 # ---------- Tarih, tutar ve harcama dönemi hesapları ----------
+CUTOFF_DAYS = {"es": 30, "kendi": 7}  # Olağan kesim günleri; farklı aylar uygulamadan elle girilir.
 AYLAR_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
 
 
@@ -97,35 +98,57 @@ def month_label_tr(month_key):
         return str(month_key)
 
 
+def day_label_tr(day):
+    return f"{day.day} {AYLAR_TR[day.month - 1]}"
+
+
 def add_months(year, month, delta=1):
     n = year * 12 + (month - 1) + delta
     return n // 12, n % 12 + 1
 
 
-def spending_cycle_window(month_key):
+def cutoff_date(card, year, month, cutoffs=None):
+    """Kartın o ayki kesim günü: elle girilmişse o tarih, yoksa olağan gün."""
+    manual = ((cutoffs or {}).get(card) or {}).get(f"{year}-{month:02d}")
+    if manual:
+        try:
+            return date.fromisoformat(str(manual))
+        except ValueError:
+            pass
+    return date(year, month, min(CUTOFF_DAYS[card], calendar.monthrange(year, month)[1]))
+
+
+def editable_cutoff_month(card, today, cutoffs=None):
+    """Sıradaki kesimin ayı; yeni geçmiş bir kesim birkaç gün daha düzeltilebilir."""
+    for delta in range(-1, 3):
+        year, month = add_months(today.year, today.month, delta)
+        latest = max(cutoff_date(card, year, month), cutoff_date(card, year, month, cutoffs))
+        if latest + timedelta(days=5) >= today:
+            break
+    return year, month
+
+
+def spending_cycle_window(month_key, cutoffs=None):
     """Return (cycle_start, cycle_end) for the spending period of `month_key`.
 
-    `cycle_end` is the final day of the statement before rolling into the next
-    month (30th of the preceding month, or last day of February).
+    `cycle_end` is the spouse card's cutoff for the preceding month: the 30th
+    (or last day of February) unless a date was entered by hand.
     """
     year, month = map(int, str(month_key)[:7].split("-"))
-    prev_year, prev_month = add_months(year, month, -1)
-    prev2_year, prev2_month = add_months(year, month, -2)
-    prev_wife_cutoff = date(prev2_year, prev2_month, min(30, calendar.monthrange(prev2_year, prev2_month)[1]))
-    cycle_start = prev_wife_cutoff + timedelta(days=1)
-    cycle_end = date(prev_year, prev_month, min(30, calendar.monthrange(prev_year, prev_month)[1]))
+    cycle_start = cutoff_date("es", *add_months(year, month, -2), cutoffs) + timedelta(days=1)
+    cycle_end = cutoff_date("es", *add_months(year, month, -1), cutoffs)
     return cycle_start, cycle_end
 
 
-def daily_spending_summary(month_key, net_cash, total_income, today=None):
+def daily_spending_summary(month_key, net_cash, total_income, today=None, cutoffs=None):
     """Compute daily spending allowance: visible Planlanan kalan / remaining days
     until the statement's last day before rolling into the next month.
     """
     today = today or today_tr()
-    cycle_start, cycle_end = spending_cycle_window(month_key)
+    cycle_start, cycle_end = spending_cycle_window(month_key, cutoffs)
     if today > cycle_end:
-        active_month_key, _, _ = active_spending_status(today)
-        cycle_start, cycle_end = spending_cycle_window(active_month_key)
+        active_month_key, _, _ = active_spending_status(today, cutoffs)
+        cycle_start, cycle_end = spending_cycle_window(active_month_key, cutoffs)
 
     total_days = (cycle_end - cycle_start).days + 1
     end_label = f"{cycle_end.day} {AYLAR_TR[cycle_end.month - 1]}"
@@ -191,17 +214,20 @@ def parse_amount(text):
     return float(raw)
 
 
-def active_spending_status(today):
+def active_spending_status(today, cutoffs=None):
     """Bugün hangi ayın maaşı harcanıyor, hangi kart kullanılmalı?"""
-    wife_cutoff = min(30, calendar.monthrange(today.year, today.month)[1])
-    after_wife_cutoff = today.day > wife_cutoff
-    year, month = add_months(today.year, today.month, 2 if after_wife_cutoff else 1)
-    use_wife_card = today.day <= 7 or after_wife_cutoff
+    for delta in range(-1, 3):
+        cut_year, cut_month = add_months(today.year, today.month, delta)
+        cycle_end = cutoff_date("es", cut_year, cut_month, cutoffs)
+        if cycle_end >= today:
+            break
+    year, month = add_months(cut_year, cut_month, 1)
+    own_cutoff = cutoff_date("kendi", cut_year, cut_month, cutoffs)
+    use_wife_card = today <= own_cutoff
     if use_wife_card:
-        cutoff_month = add_months(today.year, today.month, 1)[1] if after_wife_cutoff else today.month
-        text = f"💳 <b>Eşinin kartını kullan</b><br>7 {AYLAR_TR[cutoff_month - 1]} kesimine kadar"
+        text = f"💳 <b>Eşinin kartını kullan</b><br>{day_label_tr(own_cutoff)} kesimine kadar"
     else:
-        text = f"💳 <b>Kendi kartını kullan</b><br>{wife_cutoff} {AYLAR_TR[today.month - 1]} gününe kadar"
+        text = f"💳 <b>Kendi kartını kullan</b><br>{day_label_tr(cycle_end)} gününe kadar"
     return f"{year}-{month:02d}", text, use_wife_card
 
 
@@ -483,6 +509,32 @@ def set_active_month_preference(uid, month_key):
     get_active_month_preference.clear()
 
 
+def load_cutoffs():
+    """Elle girilen kesim tarihleri: {"es": {"2026-12": "2027-01-01"}, "kendi": {...}}"""
+    return (get_document("app_meta", f"{UID}_card_cutoffs") or {}).get("cutoffs") or {}
+
+
+def save_cutoffs(changes):
+    """{(kart, yıl, ay): tarih} değişikliklerini kaydet; olağan güne dönen kaydı sil."""
+    clear_firestore_caches()
+    doc_id = f"{UID}_card_cutoffs"
+    existing = get_document("app_meta", doc_id)
+    cutoffs = {card: dict(((existing or {}).get("cutoffs") or {}).get(card) or {}) for card in CUTOFF_DAYS}
+    for (card, year, month), day in changes.items():
+        if day == cutoff_date(card, year, month):
+            cutoffs[card].pop(f"{year}-{month:02d}", None)
+        else:
+            cutoffs[card][f"{year}-{month:02d}"] = day.isoformat()
+    payload = {
+        "ownerUid": UID, "key": "card_cutoffs", "cutoffs": cutoffs,
+        "updatedAt": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(timespec="seconds"),
+    }
+    if existing:
+        write_document("app_meta", doc_id, payload)
+    else:
+        create_document("app_meta", payload, doc_id=doc_id)
+
+
 def default_budget(month_key):
     # Only the current known budget is prefilled. Earlier months stay blank until the user enters history.
     if month_key < "2026-10":
@@ -633,6 +685,30 @@ def edit_item(month_key, kind, name=None, amount=0.0, meta=None):
     window()
 
 
+@st.dialog("Kesim tarihleri")
+def edit_cutoffs(cutoffs):
+    today = today_tr()
+    changes = {}
+    with st.form("kesim", border=False):
+        for card, label in (("es", "Eşinin kartı"), ("kendi", "Kendi kartın")):
+            year, month = editable_cutoff_month(card, today, cutoffs)
+            usual = cutoff_date(card, year, month)
+            changes[card, year, month] = st.date_input(
+                f"{label} (normalde {day_label_tr(usual)})", value=cutoff_date(card, year, month, cutoffs),
+                min_value=usual - timedelta(days=10), max_value=usual + timedelta(days=10), format="DD.MM.YYYY")
+        st.caption("Yalnızca bu kesim değişir; sonraki aylar olağan gününde kalır.")
+        save = st.form_submit_button("Kaydet", type="primary", width="stretch")
+    if not save:
+        return
+    try:
+        with st.spinner("Kaydediliyor…"):
+            save_cutoffs(changes)
+    except Exception as exc:
+        st.error(f"Kaydedilemedi: {exc}")
+        return
+    finish("Kesim tarihleri kaydedildi.")
+
+
 def close_month(month_key):
     set_month_closure(UID, month_key, True)
     position = MONTHS.index(month_key) + 1
@@ -709,6 +785,7 @@ def main():
     try:
         budget = load_budget(month_key)
         closed = bool(get_month_closure(UID, month_key).get("closed"))
+        cutoffs = load_cutoffs()
     except Exception as exc:
         st.error("Kayıtlara şu an ulaşılamıyor. İnternetini kontrol edip sayfayı yenile.")
         with st.expander("Teknik ayrıntı"):
@@ -719,8 +796,8 @@ def main():
     expenses = {k: float(v or 0) for k, v in budget["expenses"].items()}
     total_income, total_expenses = sum(income.values()), sum(expenses.values())
     left = total_income - total_expenses
-    daily = daily_spending_summary(month_key, left, total_income)
-    active_month, card_text, use_wife_card = active_spending_status(today_tr())
+    daily = daily_spending_summary(month_key, left, total_income, cutoffs=cutoffs)
+    active_month, card_text, use_wife_card = active_spending_status(today_tr(), cutoffs)
 
     minus = " eksi" if left < 0 else ""
     card_class = "kart es" if use_wife_card else "kart"
@@ -736,6 +813,8 @@ def main():
         f'<div class="kalan"><span>Kalan</span><b>{money(left)}</b></div></div></div>',
         unsafe_allow_html=True,
     )
+    if st.button("Kesim tarihlerini değiştir", key="kesim_ac", icon=":material/edit_calendar:", width="stretch"):
+        edit_cutoffs(cutoffs)
     if active_month != month_key and active_month in MONTHS:
         st.button(f"Şu an {month_label_tr(active_month)} maaşını harcıyorsun · o aya git",
                   width="stretch", on_click=go_to_month, args=(active_month,))
