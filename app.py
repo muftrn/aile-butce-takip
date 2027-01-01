@@ -1003,7 +1003,11 @@ def main():
         card = f'<div class="{"kart es" if use_wife_card else "kart"}">{card_text}</div>'
     else:
         label, amount = f"{in_month} elinde kalacak", money(round(left))
-        detail, card = "Bu ay, şu an harcadığın ay değil.", ""
+        detail, card = f"Bu sayfa {month_label_tr(month_key)} planı, bugünün durumu değil.", ""
+    if month_key == active_month:
+        today = today_tr()
+        st.markdown(f"Bugün **{today.day} {AYLAR_TR[today.month - 1]}**. Şimdi kartla harcadığın para, "
+                    f"**15 {in_month} yatacak maaşla** ödenecek.")
     st.markdown(
         f'<div class="ozet"><div class="etiket">{label}</div>'
         f'<div class="tutar{" eksi" if left < 0 else ""}">{amount}</div>'
@@ -1015,7 +1019,7 @@ def main():
         unsafe_allow_html=True,
     )
     if active_month != month_key and active_month in MONTHS:
-        st.button(f"Şu an harcadığın aya dön: {month_label_tr(active_month)}", type="primary",
+        st.button("Bugünün durumuna dön", type="primary",
                   width="stretch", on_click=go_to_month, args=(active_month,))
     elif st.button("Kartın kesim günü değişti mi?", key="kesim_ac", icon=":material/edit_calendar:", width="stretch"):
         edit_cutoffs(cutoffs)
